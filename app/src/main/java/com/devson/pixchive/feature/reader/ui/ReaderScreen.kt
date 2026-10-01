@@ -1,6 +1,7 @@
 package com.devson.pixchive.feature.reader.ui
 
 import android.app.Activity
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.view.KeyEvent
@@ -14,7 +15,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -48,6 +51,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -67,12 +71,14 @@ import com.devson.pixchive.core.data.PreferencesManager
 import com.devson.pixchive.core.data.local.ImageEntity
 import com.devson.pixchive.feature.reader.ui.components.ReaderBottomBar
 import com.devson.pixchive.feature.reader.ui.components.ReaderTopBar
+import com.devson.pixchive.feature.reader.ui.components.VerticalReaderSlider
 import com.devson.pixchive.feature.reader.utils.urisMatch
 import com.devson.pixchive.feature.reader.viewmodel.FolderViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.coil.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
@@ -92,6 +98,8 @@ fun ReaderScreen(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val prefs = remember { PreferencesManager(context) }
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     val isLoading by viewModel.isLoading.collectAsState()
     val chapters by viewModel.chapters.collectAsState()
@@ -266,11 +274,17 @@ fun ReaderScreen(
         }
     }
 
-    LaunchedEffect(showUI) {
-        if (showUI) {
-            insetsController?.show(WindowInsetsCompat.Type.systemBars())
-        } else {
+    LaunchedEffect(showUI, isLandscape) {
+        if (!showUI) {
             insetsController?.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            if (isLandscape) {
+                // In landscape, hide status bar so top bar touches the physical top edge of the display with zero gap
+                insetsController?.hide(WindowInsetsCompat.Type.statusBars())
+                insetsController?.show(WindowInsetsCompat.Type.navigationBars())
+            } else {
+                insetsController?.show(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 
@@ -535,6 +549,7 @@ fun ReaderScreen(
                     isFavorite = isFavorite,
                     readerScrollMode = readerScrollMode,
                     mangaMode = mangaMode,
+                    isLandscape = isLandscape,
                     onNavigateBack = onNavigateBack,
                     onMoreMenuToggle = {},
                     onToggleFavorite = {
@@ -556,8 +571,18 @@ fun ReaderScreen(
             enter = fadeIn() + scaleIn(initialScale = 0.8f),
             exit = fadeOut() + scaleOut(targetScale = 0.8f),
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 180.dp)
+                .align(if (isLandscape) Alignment.CenterStart else Alignment.BottomCenter)
+                .windowInsetsPadding(
+                    if (isLandscape) {
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Start)
+                    } else {
+                        WindowInsets(0, 0, 0, 0)
+                    }
+                )
+                .padding(
+                    start = if (isLandscape) 24.dp else 0.dp,
+                    bottom = if (isLandscape) 0.dp else 180.dp
+                )
         ) {
             val scrubPage = sliderDragValue.toInt().coerceIn(0, pageCount - 1)
 
@@ -645,7 +670,11 @@ fun ReaderScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 32.dp, start = 16.dp, end = 16.dp)
+                .padding(
+                    bottom = if (isLandscape) 8.dp else 32.dp,
+                    start = 16.dp,
+                    end = 16.dp
+                )
                 .pointerInput(Unit) {
                     detectVerticalDragGestures { _, dragAmount ->
                         if (dragAmount < -10f) {
@@ -666,6 +695,7 @@ fun ReaderScreen(
                 readerScrollMode = readerScrollMode,
                 mangaMode = mangaMode,
                 volumeKeysNavigation = volumeKeysNavigation,
+                isLandscape = isLandscape,
                 onRotate = {
                     val currentRot = rotationStates[currentPage] ?: 0f
                     rotationStates[currentPage] = currentRot + 90f
@@ -713,10 +743,66 @@ fun ReaderScreen(
                 onSliderValueChange = { target ->
                     sliderDragging = true
                     sliderDragValue = target
+                    val targetInt = target.roundToInt().coerceIn(0, pageCount - 1)
+                    val activePage = if (readerScrollMode == "webtoon") webtoonCurrentPage else pagerState.currentPage
+                    if (targetInt != activePage) {
+                        scope.launch {
+                            if (readerScrollMode == "webtoon") {
+                                webtoonListState.scrollToItem(targetInt)
+                            } else {
+                                pagerState.scrollToPage(targetInt)
+                            }
+                        }
+                    }
                 },
                 onSliderValueFinished = { target ->
                     sliderDragging = false
-                    val targetInt = target.toInt()
+                    val targetInt = target.roundToInt().coerceIn(0, pageCount - 1)
+                    scope.launch {
+                        if (readerScrollMode == "webtoon") {
+                            webtoonListState.scrollToItem(targetInt)
+                        } else {
+                            pagerState.scrollToPage(targetInt)
+                        }
+                    }
+                }
+            )
+        }
+
+        // --- Right-Side Vertical Slider (Landscape) ---
+        AnimatedVisibility(
+            visible = showUI && isLandscape && pageCount > 1,
+            enter = fadeIn() + slideInHorizontally { it },
+            exit = fadeOut() + slideOutHorizontally { it },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
+                .navigationBarsPadding()
+                .padding(end = 14.dp)
+        ) {
+            VerticalReaderSlider(
+                pageCount = pageCount,
+                currentPage = currentPage,
+                sliderDragging = sliderDragging,
+                sliderDragValue = sliderDragValue,
+                onSliderValueChange = { target ->
+                    sliderDragging = true
+                    sliderDragValue = target
+                    val targetInt = target.roundToInt().coerceIn(0, pageCount - 1)
+                    val activePage = if (readerScrollMode == "webtoon") webtoonCurrentPage else pagerState.currentPage
+                    if (targetInt != activePage) {
+                        scope.launch {
+                            if (readerScrollMode == "webtoon") {
+                                webtoonListState.scrollToItem(targetInt)
+                            } else {
+                                pagerState.scrollToPage(targetInt)
+                            }
+                        }
+                    }
+                },
+                onSliderValueFinished = { target ->
+                    sliderDragging = false
+                    val targetInt = target.roundToInt().coerceIn(0, pageCount - 1)
                     scope.launch {
                         if (readerScrollMode == "webtoon") {
                             webtoonListState.scrollToItem(targetInt)

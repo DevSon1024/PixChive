@@ -125,6 +125,11 @@ android {
         }
         jniLibs.useLegacyPackaging = true
     }
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
+    }
     ndkVersion = "27.0.12077973"
 }
 

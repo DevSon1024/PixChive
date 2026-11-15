@@ -1,9 +1,11 @@
 package com.devson.pixchive
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -18,12 +20,23 @@ import androidx.navigation.compose.rememberNavController
 import com.devson.pixchive.core.data.PreferencesManager
 import com.devson.pixchive.core.designsystem.theme.AppThemePalette
 import com.devson.pixchive.core.designsystem.theme.PixchiveTheme
+import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewModel
 import com.devson.pixchive.navigation.PixChiveApp
 
 class MainActivity : ComponentActivity() {
+
+    private val externalViewerViewModel: ExternalImageViewerViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // Only process the launching intent on initial activity creation.
+        // On activity recreation (e.g. rotation, theme changes), savedInstanceState is non-null,
+        // and the ViewModel already retains the active image state to prevent reprocessing.
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
 
         setContent {
             val context = LocalContext.current
@@ -31,7 +44,7 @@ class MainActivity : ComponentActivity() {
             val appTheme by preferencesManager.appThemeFlow.collectAsState(initial = "system")
             val dynamicColor by preferencesManager.dynamicColorFlow.collectAsState(initial = true)
             val selectedPaletteStr by preferencesManager.selectedPaletteFlow.collectAsState(initial = "BLUE")
-            val selectedPalette = try { AppThemePalette.valueOf(selectedPaletteStr) } catch(e: Exception) { AppThemePalette.BLUE }
+            val selectedPalette = try { AppThemePalette.valueOf(selectedPaletteStr) } catch (e: Exception) { AppThemePalette.BLUE }
             val isNavBarTransparent by preferencesManager.navBarTransparentFlow.collectAsState(initial = true)
 
             // Determine if dark theme should be enabled based on preference
@@ -55,5 +68,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Store replacement intent so getIntent() stays synchronized with the current intent
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        externalViewerViewModel.handleIntent(this, intent)
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import com.devson.pixchive.core.designsystem.component.CapsuleBottomBar
 import com.devson.pixchive.core.designsystem.component.NavTabItem
 import com.devson.pixchive.feature.gallery.viewmodel.AllImagesViewModel
 import com.devson.pixchive.feature.gallery.viewmodel.ImageListViewModel
+import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewModel
 
 /**
  * Root App Shell for PixChive with responsive Scaffold and floating 4-tab capsule navigation.
@@ -50,6 +52,17 @@ fun PixChiveApp(
 
     val allImagesViewModel: AllImagesViewModel = viewModel()
     val imageListViewModel: ImageListViewModel = viewModel()
+    val externalViewerViewModel: ExternalImageViewerViewModel = viewModel()
+
+    LaunchedEffect(Unit) {
+        externalViewerViewModel.navigationEvent.collect { initialIndex ->
+            if (navController.currentDestination?.hasRoute<ExternalImageViewerDestination>() != true) {
+                navController.navigate(ExternalImageViewerDestination(initialIndex)) {
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
 
     val allImagesSelection by allImagesViewModel.selectedIds.collectAsState()
     val imageListSelection by imageListViewModel.selectedIds.collectAsState()
@@ -131,6 +144,7 @@ fun PixChiveApp(
             navController = navController,
             allImagesViewModel = allImagesViewModel,
             imageListViewModel = imageListViewModel,
+            externalImageViewerViewModel = externalViewerViewModel,
             modifier = Modifier.fillMaxSize()
         )
     }

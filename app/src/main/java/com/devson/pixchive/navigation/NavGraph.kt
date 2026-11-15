@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 
 import com.devson.pixchive.feature.gallery.viewmodel.AllImagesViewModel
 import com.devson.pixchive.feature.gallery.viewmodel.ImageListViewModel
+import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewModel
+import com.devson.pixchive.feature.gallery.ui.ExternalImageViewerScreen
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -41,6 +43,7 @@ fun NavGraph(
     startDestination: Any = HomeDestination,
     allImagesViewModel: AllImagesViewModel = viewModel(),
     imageListViewModel: ImageListViewModel = viewModel(),
+    externalImageViewerViewModel: ExternalImageViewerViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
     val safeNavigateBack: () -> Unit = {
@@ -184,6 +187,23 @@ fun NavGraph(
                     bucketId = destination.bucketId,
                     initialIndex = destination.initialIndex,
                     onNavigateBack = safeNavigateBack
+                )
+            }
+
+            composable<ExternalImageViewerDestination> { backStackEntry ->
+                val destination: ExternalImageViewerDestination = backStackEntry.toRoute()
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val activity = context as? androidx.activity.ComponentActivity
+                ExternalImageViewerScreen(
+                    initialIndex = destination.initialIndex,
+                    onNavigateBack = {
+                        if (navController.previousBackStackEntry != null) {
+                            navController.popBackStack()
+                        } else {
+                            activity?.finish()
+                        }
+                    },
+                    viewModel = externalImageViewerViewModel
                 )
             }
 

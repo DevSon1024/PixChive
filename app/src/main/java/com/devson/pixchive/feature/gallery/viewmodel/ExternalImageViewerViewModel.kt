@@ -22,10 +22,12 @@ import com.devson.pixchive.feature.gallery.model.ExternalSessionSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -107,12 +109,54 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
     private val _uiState = MutableStateFlow<ExternalViewerUiState>(ExternalViewerUiState.Idle)
     val uiState: StateFlow<ExternalViewerUiState> = _uiState.asStateFlow()
 
+    val favorites: StateFlow<Set<String>> = preferencesManager.favoritesFlow
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptySet())
+
+    val isBackgroundBlurEnabled: StateFlow<Boolean> = preferencesManager.isBackgroundBlurEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.Lazily, true)
+
     // Conflated navigation channel ensures navigation triggers once per intent
     private val _navigationChannel = Channel<Int>(Channel.CONFLATED)
     val navigationEvent = _navigationChannel.receiveAsFlow()
 
     // Tracks signature of last processed intent to prevent reprocessing on config changes
     private var lastProcessedSignature: String? = null
+
+    fun toggleFavorite(uri: Uri) {
+        viewModelScope.launch {
+            preferencesManager.toggleFavorite(uri.toString())
+        }
+    }
+
+    /**
+     * Removes an image from the current viewer session when deleted.
+     * Returns true if all items were deleted and the viewer should close.
+     */
+    fun onImageDeleted(deletedUri: Uri): Boolean {
+        val current = _uiState.value
+        if (current is ExternalViewerUiState.Content) {
+            val updatedItems = current.session.items.filter { it.uri != deletedUri }
+            if (updatedItems.isEmpty()) {
+                _uiState.value = ExternalViewerUiState.GlobalError(
+                    ExternalImageError.FileNotFound("The image was deleted.")
+                )
+                return true
+            } else {
+                val newIndex = current.initialIndex.coerceAtMost(updatedItems.lastIndex)
+                val updatedSession = current.session.copy(
+                    uris = updatedItems.map { it.uri },
+                    items = updatedItems,
+                    currentUri = updatedItems[newIndex].uri
+                )
+                _uiState.value = ExternalViewerUiState.Content(
+                    session = updatedSession,
+                    initialIndex = newIndex
+                )
+                return false
+            }
+        }
+        return true
+    }
 
     /**
      * Handles an incoming image intent from onCreate or onNewIntent.

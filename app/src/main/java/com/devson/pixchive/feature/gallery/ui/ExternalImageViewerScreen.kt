@@ -1,12 +1,16 @@
 package com.devson.pixchive.feature.gallery.ui
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import androidx.compose.animation.AnimatedVisibility
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,53 +21,76 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.devson.pixchive.core.data.FileOperationsViewModel
 import com.devson.pixchive.core.designsystem.component.PixChiveEmptyState
 import com.devson.pixchive.core.utils.PermissionHelper
 import com.devson.pixchive.feature.gallery.model.ExternalImageSession
 import com.devson.pixchive.feature.gallery.model.ExternalSessionSource
-import com.devson.pixchive.feature.gallery.ui.components.ExternalImageDetailsDialog
+import com.devson.pixchive.feature.gallery.ui.components.*
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageError
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageItem
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewModel
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalViewerUiState
 import com.github.panpf.zoomimage.CoilZoomAsyncImage
 import com.github.panpf.zoomimage.rememberCoilZoomState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun ExternalImageViewerScreen(
     initialIndex: Int = 0,
     onNavigateBack: () -> Unit,
-    viewModel: ExternalImageViewerViewModel
+    viewModel: ExternalImageViewerViewModel,
+    fileOpsViewModel: FileOperationsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val favorites by viewModel.favorites.collectAsState()
+    val isBackgroundBlurEnabled by viewModel.isBackgroundBlurEnabled.collectAsState()
 
     // Immersive Mode System Bars Control
     var controlsVisible by remember { mutableStateOf(true) }
+    var lastInteractionTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val view = LocalView.current
     val window = (context as? Activity)?.window
+
+    fun registerUserInteraction() {
+        lastInteractionTime = System.currentTimeMillis()
+    }
+
+    // Auto-hide controls after 4 seconds of inactivity
+    LaunchedEffect(controlsVisible, lastInteractionTime) {
+        if (controlsVisible) {
+            delay(4000L)
+            controlsVisible = false
+        }
+    }
 
     if (window != null) {
         val insetsController = remember { WindowCompat.getInsetsController(window, view) }
@@ -97,14 +124,7 @@ fun ExternalImageViewerScreen(
 
     when (val state = uiState) {
         is ExternalViewerUiState.Idle, is ExternalViewerUiState.Loading -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            }
+            ImageViewerLoadingState(message = "Opening image...")
         }
 
         is ExternalViewerUiState.GlobalError -> {
@@ -127,11 +147,29 @@ fun ExternalImageViewerScreen(
                     session = state.session,
                     initialIndex = state.initialIndex,
                     controlsVisible = controlsVisible,
-                    onToggleControls = { controlsVisible = !controlsVisible },
+                    favorites = favorites,
+                    isBackgroundBlurEnabled = isBackgroundBlurEnabled,
+                    onToggleControls = {
+                        controlsVisible = !controlsVisible
+                        if (controlsVisible) registerUserInteraction()
+                    },
+                    onUserInteraction = { registerUserInteraction() },
                     onNavigateBack = onNavigateBack,
                     onPageChanged = { viewModel.onPageChanged(it) },
-                    onEnterFolderBrowsing = { viewModel.enterFolderBrowsing() },
+                    onEnterFolderBrowsing = {
+                        registerUserInteraction()
+                        viewModel.enterFolderBrowsing()
+                    },
+                    onToggleFavorite = { uri ->
+                        registerUserInteraction()
+                        viewModel.toggleFavorite(uri)
+                    },
+                    onImageDeleted = { uri ->
+                        val allDeleted = viewModel.onImageDeleted(uri)
+                        if (allDeleted) onNavigateBack()
+                    },
                     onDecoderFailure = { uri, msg -> viewModel.onDecoderFailure(uri, msg) },
+                    fileOpsViewModel = fileOpsViewModel,
                     context = context
                 )
             }
@@ -139,27 +177,64 @@ fun ExternalImageViewerScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExternalViewerContent(
     session: ExternalImageSession,
     initialIndex: Int,
     controlsVisible: Boolean,
+    favorites: Set<String>,
+    isBackgroundBlurEnabled: Boolean,
     onToggleControls: () -> Unit,
+    onUserInteraction: () -> Unit,
     onNavigateBack: () -> Unit,
     onPageChanged: (Int) -> Unit,
     onEnterFolderBrowsing: () -> Unit,
+    onToggleFavorite: (android.net.Uri) -> Unit,
+    onImageDeleted: (android.net.Uri) -> Unit,
     onDecoderFailure: (android.net.Uri, String) -> Unit,
+    fileOpsViewModel: FileOperationsViewModel,
     context: Context
 ) {
     val items = session.items
+    val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
         pageCount = { items.size }
     )
 
-    // Notify ViewModel when user swipes to a different page
+    // Tracks if current active image is zoomed in to prevent conflict with HorizontalPager swipe
+    var isCurrentPageZoomed by remember { mutableStateOf(false) }
+    var isThumbnailStripVisible by remember { mutableStateOf(items.size > 1) }
+    var showInfoDialog by remember { mutableStateOf<ExternalImageItem?>(null) }
+    var showDeleteSheet by remember { mutableStateOf(false) }
+
+    val pendingIntentSender by fileOpsViewModel.pendingIntentSender.collectAsState()
+    val intentSenderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            fileOpsViewModel.onPermissionGranted(context)
+            val currentUri = items.getOrNull(pagerState.currentPage)?.uri
+            if (currentUri != null) {
+                onImageDeleted(currentUri)
+            }
+        }
+    }
+
+    LaunchedEffect(pendingIntentSender) {
+        pendingIntentSender?.let { intentSender ->
+            val request = IntentSenderRequest.Builder(intentSender).build()
+            intentSenderLauncher.launch(request)
+            fileOpsViewModel.clearPendingIntentSender()
+        }
+    }
+
+    // Notify ViewModel when user swipes to a different page and reset inactivity timer
     LaunchedEffect(pagerState.currentPage) {
         onPageChanged(pagerState.currentPage)
+        onUserInteraction()
+        isCurrentPageZoomed = false
     }
 
     // When session transitions (e.g. from single item to folder browsing), reposition pager without unintended jumps
@@ -170,7 +245,7 @@ private fun ExternalViewerContent(
     }
 
     val currentItem = items.getOrElse(pagerState.currentPage) { items.first() }
-    var showInfoDialog by remember { mutableStateOf<ExternalImageItem?>(null) }
+    val isFavorite = favorites.contains(currentItem.uri.toString())
 
     Box(
         modifier = Modifier
@@ -181,19 +256,21 @@ private fun ExternalViewerContent(
                 indication = null
             ) { onToggleControls() }
     ) {
-        // Subtle Background Ambient Blur
-        Crossfade(
-            targetState = currentItem,
-            label = "AmbientBlur"
-        ) { item ->
-            if (item.error == null) {
+        // Ambient Background Blur
+        if (isBackgroundBlurEnabled && currentItem.error == null) {
+            Crossfade(
+                targetState = currentItem,
+                animationSpec = tween(durationMillis = 400),
+                label = "AmbientBlur"
+            ) { item ->
                 val blurRequest = remember(item.id) {
                     ImageRequest.Builder(context)
                         .data(item.uri)
-                        .size(128)
+                        .size(192) // lightweight thumbnail for ambient blur
                         .allowHardware(true)
                         .crossfade(false)
                         .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
                         .build()
                 }
                 AsyncImage(
@@ -202,20 +279,21 @@ private fun ExternalViewerContent(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .blur(radius = 32.dp)
+                        .blur(radius = 32.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.65f))
+                        .background(Color.Black.copy(alpha = 0.60f))
                 )
             }
         }
 
-        // Pager for single or multiple images
+        // Main HorizontalPager with nested Zoom gesture isolation
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = !isCurrentPageZoomed, // No page turn while zooming/panning
             key = { items[it].id }
         ) { page ->
             val item = items[page]
@@ -228,6 +306,15 @@ private fun ExternalViewerContent(
                 )
             } else {
                 val zoomState = rememberCoilZoomState()
+
+                // Observe zoom state for the active page
+                if (page == pagerState.currentPage) {
+                    val isZoomed = zoomState.zoomable.transform.scaleX > (zoomState.zoomable.baseTransform.scaleX + 0.02f)
+                    LaunchedEffect(isZoomed) {
+                        isCurrentPageZoomed = isZoomed
+                    }
+                }
+
                 CoilZoomAsyncImage(
                     model = item.uri,
                     contentDescription = item.displayName,
@@ -240,191 +327,297 @@ private fun ExternalViewerContent(
         }
 
         // Top App Bar
-        AnimatedVisibility(
+        val topSubtitle = when (session.source) {
+            ExternalSessionSource.FOLDER_BROWSING -> {
+                val folderName = session.folderIdentity?.folderName ?: "Folder"
+                "$folderName • ${pagerState.currentPage + 1} / ${items.size}"
+            }
+            ExternalSessionSource.MULTIPLE_EXTERNAL_IMAGES -> {
+                "${pagerState.currentPage + 1} / ${items.size}"
+            }
+            ExternalSessionSource.SINGLE_EXTERNAL_IMAGE -> null
+        }
+
+        ImageViewerTopBar(
             visible = controlsVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            title = currentItem.displayName,
+            subtitle = topSubtitle,
+            onBackClick = onNavigateBack,
+            onInfoClick = {
+                onUserInteraction()
+                showInfoDialog = currentItem
+            },
+            onBrowseFolderClick = if (session.isFolderNavigationAvailable &&
+                session.source == ExternalSessionSource.MULTIPLE_EXTERNAL_IMAGES
+            ) onEnterFolderBrowsing else null,
+            onToggleThumbnailStrip = if (items.size > 1) {
+                {
+                    onUserInteraction()
+                    isThumbnailStripVisible = !isThumbnailStripVisible
+                }
+            } else null,
+            isThumbnailStripVisible = isThumbnailStripVisible,
             modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        // Floating Counter (visible when controls are shown and thumbnail strip is hidden)
+        if (items.size > 1 && !isThumbnailStripVisible && controlsVisible) {
+            ImageViewerCounter(
+                currentIndex = pagerState.currentPage,
+                totalCount = items.size,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 96.dp)
+            )
+        }
+
+        // Filmstrip Thumbnail Bar
+        if (items.size > 1) {
+            ImageThumbnailStrip(
+                visible = controlsVisible && isThumbnailStripVisible,
+                items = items,
+                currentIndex = pagerState.currentPage,
+                onThumbnailClick = { targetIndex ->
+                    onUserInteraction()
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(targetIndex)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 88.dp)
+            )
+        }
+
+        // Bottom Action Bar
+        ImageViewerBottomBar(
+            visible = controlsVisible,
+            isFavorite = isFavorite,
+            onShareClick = {
+                onUserInteraction()
+                val sendIntent = Intent().apply {
+                    action = Intent.ACTION_SEND
+                    putExtra(Intent.EXTRA_STREAM, currentItem.uri)
+                    type = currentItem.mimeType.ifEmpty { "image/*" }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(sendIntent, "Share Image"))
+            },
+            onCopyClick = {
+                onUserInteraction()
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = ClipData.newUri(context.contentResolver, "Image", currentItem.uri)
+                clipboard.setPrimaryClip(clip)
+                Toast.makeText(context, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
+            },
+            onFavoriteClick = { onToggleFavorite(currentItem.uri) },
+            onEditClick = {
+                onUserInteraction()
+                val editIntent = Intent(Intent.ACTION_EDIT).apply {
+                    setDataAndType(currentItem.uri, currentItem.mimeType.ifEmpty { "image/*" })
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                try {
+                    context.startActivity(Intent.createChooser(editIntent, "Edit image with"))
+                } catch (_: Exception) {
+                    Toast.makeText(context, "No editor app available", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDeleteClick = {
+                onUserInteraction()
+                showDeleteSheet = true
+            },
+            onBrowseFolderClick = if (session.isFolderNavigationAvailable &&
+                session.source == ExternalSessionSource.MULTIPLE_EXTERNAL_IMAGES
+            ) onEnterFolderBrowsing else null,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp)
+        )
+    }
+
+    // Delete Confirmation Sheet
+    if (showDeleteSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showDeleteSheet = false },
+            dragHandle = {
+                BottomSheetDefaults.DragHandle(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(130.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)
-                        )
-                    )
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                IconButton(
-                    onClick = onNavigateBack,
-                    modifier = Modifier.align(Alignment.TopStart)
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Delete photo",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    )
+
+                    IconButton(
+                        onClick = { showDeleteSheet = false },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Choose what to do with this image.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 2.dp,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier.size(96.dp)
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color.White
+                    AsyncImage(
+                        model = currentItem.uri,
+                        contentDescription = "Image preview",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
 
                 Column(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(horizontal = 80.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = currentItem.displayName,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    DeleteActionOptionItem(
+                        icon = Icons.Default.DeleteOutline,
+                        title = "Move to Recycle Bin",
+                        subtitle = "Restore later from trash",
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        onClick = {
+                            fileOpsViewModel.deleteImages(
+                                context,
+                                listOf(currentItem.uri),
+                                trash = true
+                            )
+                            showDeleteSheet = false
+                            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+                                onImageDeleted(currentItem.uri)
+                            }
+                        }
                     )
 
-                    when (session.source) {
-                        ExternalSessionSource.FOLDER_BROWSING -> {
-                            val folderTitle = session.folderIdentity?.folderName ?: "Folder"
-                            Text(
-                                text = "$folderTitle • ${pagerState.currentPage + 1} / ${items.size}",
-                                color = Color.White.copy(alpha = 0.75f),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    DeleteActionOptionItem(
+                        icon = Icons.Default.Delete,
+                        title = "Delete Permanently",
+                        subtitle = "This cannot be undone",
+                        iconTint = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            fileOpsViewModel.deleteImages(
+                                context,
+                                listOf(currentItem.uri),
+                                trash = false
                             )
-                        }
-                        ExternalSessionSource.MULTIPLE_EXTERNAL_IMAGES -> {
-                            Text(
-                                text = "${pagerState.currentPage + 1} / ${items.size}",
-                                color = Color.White.copy(alpha = 0.75f),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        ExternalSessionSource.SINGLE_EXTERNAL_IMAGE -> {
-                            // Single image without folder expansion
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.align(Alignment.TopEnd),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // Explicit action to browse parent folder when available for multi-selection
-                    if (session.isFolderNavigationAvailable &&
-                        session.source == ExternalSessionSource.MULTIPLE_EXTERNAL_IMAGES
-                    ) {
-                        IconButton(
-                            onClick = onEnterFolderBrowsing,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.15f))
-                        ) {
-                            Icon(
-                                Icons.Default.FolderOpen,
-                                contentDescription = "Browse Folder",
-                                tint = Color.White
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { showInfoDialog = currentItem },
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.15f))
-                    ) {
-                        Icon(
-                            Icons.Default.Info,
-                            contentDescription = "Info",
-                            tint = Color.White
-                        )
-                    }
-                }
-            }
-        }
-
-        // Bottom Action Bar
-        AnimatedVisibility(
-            visible = controlsVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(32.dp),
-                color = Color.Transparent,
-                shadowElevation = 8.dp
-            ) {
-                Box(
-                    modifier = Modifier
-                        .background(
-                            color = Color(0xFF1C1C1E).copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(32.dp)
-                        )
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = {
-                                val sendIntent = Intent().apply {
-                                    action = Intent.ACTION_SEND
-                                    putExtra(Intent.EXTRA_STREAM, currentItem.uri)
-                                    type = currentItem.mimeType.ifEmpty { "image/*" }
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(sendIntent, "Share Image"))
-                            }
-                        ) {
-                            Icon(
-                                Icons.Default.Share,
-                                contentDescription = "Share",
-                                tint = Color.White
-                            )
-                        }
-
-                        if (session.isFolderNavigationAvailable &&
-                            session.source == ExternalSessionSource.MULTIPLE_EXTERNAL_IMAGES
-                        ) {
-                            IconButton(onClick = onEnterFolderBrowsing) {
-                                Icon(
-                                    Icons.Default.FolderOpen,
-                                    contentDescription = "Browse Folder",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                            showDeleteSheet = false
+                            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+                                onImageDeleted(currentItem.uri)
                             }
                         }
-
-                        IconButton(
-                            onClick = { showInfoDialog = currentItem }
-                        ) {
-                            Icon(
-                                Icons.Default.Info,
-                                contentDescription = "Details",
-                                tint = Color.White
-                            )
-                        }
-                    }
+                    )
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }
 
+    // Image Details Dialog
     showInfoDialog?.let { item ->
         ExternalImageDetailsDialog(
             item = item,
             session = session,
             onDismiss = { showInfoDialog = null }
         )
+    }
+}
+
+@Composable
+private fun DeleteActionOptionItem(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    iconTint: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "$title: $subtitle" }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(iconTint.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
@@ -458,7 +651,7 @@ private fun ExternalViewerErrorState(
         }
 
         is ExternalImageError.NotAnImage -> {
-            icon = Icons.Default.InsertDriveFile
+            icon = Icons.AutoMirrored.Filled.InsertDriveFile
             title = "Unsupported File"
             message = if (error.detectedMimeType != null) {
                 "The requested file type (${error.detectedMimeType}) is not a supported image."

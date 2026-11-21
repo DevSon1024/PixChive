@@ -31,7 +31,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -42,6 +41,8 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.devson.pixchive.core.designsystem.component.PixChiveEmptyState
 import com.devson.pixchive.core.utils.PermissionHelper
+import com.devson.pixchive.feature.gallery.model.ExternalImageSession
+import com.devson.pixchive.feature.gallery.model.ExternalSessionSource
 import com.devson.pixchive.feature.gallery.ui.components.ExternalImageDetailsDialog
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageError
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageItem
@@ -115,7 +116,7 @@ fun ExternalImageViewerScreen(
         }
 
         is ExternalViewerUiState.Content -> {
-            if (state.items.isEmpty()) {
+            if (state.session.items.isEmpty()) {
                 ExternalViewerErrorState(
                     error = ExternalImageError.NoUriProvided,
                     onDismiss = onNavigateBack,
@@ -123,11 +124,13 @@ fun ExternalImageViewerScreen(
                 )
             } else {
                 ExternalViewerContent(
-                    items = state.items,
-                    initialIndex = initialIndex,
+                    session = state.session,
+                    initialIndex = state.initialIndex,
                     controlsVisible = controlsVisible,
                     onToggleControls = { controlsVisible = !controlsVisible },
                     onNavigateBack = onNavigateBack,
+                    onPageChanged = { viewModel.onPageChanged(it) },
+                    onEnterFolderBrowsing = { viewModel.enterFolderBrowsing() },
                     onDecoderFailure = { uri, msg -> viewModel.onDecoderFailure(uri, msg) },
                     context = context
                 )
@@ -138,20 +141,35 @@ fun ExternalImageViewerScreen(
 
 @Composable
 private fun ExternalViewerContent(
-    items: List<ExternalImageItem>,
+    session: ExternalImageSession,
     initialIndex: Int,
     controlsVisible: Boolean,
     onToggleControls: () -> Unit,
     onNavigateBack: () -> Unit,
+    onPageChanged: (Int) -> Unit,
+    onEnterFolderBrowsing: () -> Unit,
     onDecoderFailure: (android.net.Uri, String) -> Unit,
     context: Context
 ) {
+    val items = session.items
     val pagerState = rememberPagerState(
-        initialPage = initialIndex.coerceIn(0, items.lastIndex),
+        initialPage = initialIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
         pageCount = { items.size }
     )
 
-    val currentItem = items[pagerState.currentPage]
+    // Notify ViewModel when user swipes to a different page
+    LaunchedEffect(pagerState.currentPage) {
+        onPageChanged(pagerState.currentPage)
+    }
+
+    // When session transitions (e.g. from single item to folder browsing), reposition pager without unintended jumps
+    LaunchedEffect(session.source, initialIndex) {
+        if (pagerState.currentPage != initialIndex && initialIndex in items.indices) {
+            pagerState.scrollToPage(initialIndex)
+        }
+    }
+
+    val currentItem = items.getOrElse(pagerState.currentPage) { items.first() }
     var showInfoDialog by remember { mutableStateOf<ExternalImageItem?>(null) }
 
     Box(
@@ -254,7 +272,7 @@ private fun ExternalViewerContent(
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(horizontal = 56.dp, vertical = 4.dp),
+                        .padding(horizontal = 80.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -265,27 +283,66 @@ private fun ExternalViewerContent(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (items.size > 1) {
-                        Text(
-                            text = "${pagerState.currentPage + 1} / ${items.size}",
-                            color = Color.White.copy(alpha = 0.7f),
-                            style = MaterialTheme.typography.bodySmall
-                        )
+
+                    when (session.source) {
+                        ExternalSessionSource.FOLDER_BROWSING -> {
+                            val folderTitle = session.folderIdentity?.folderName ?: "Folder"
+                            Text(
+                                text = "$folderTitle • ${pagerState.currentPage + 1} / ${items.size}",
+                                color = Color.White.copy(alpha = 0.75f),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        ExternalSessionSource.MULTIPLE_EXTERNAL_IMAGES -> {
+                            Text(
+                                text = "${pagerState.currentPage + 1} / ${items.size}",
+                                color = Color.White.copy(alpha = 0.75f),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        ExternalSessionSource.SINGLE_EXTERNAL_IMAGE -> {
+                            // Single image without folder expansion
+                        }
                     }
                 }
 
-                IconButton(
-                    onClick = { showInfoDialog = currentItem },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.15f))
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        Icons.Default.Info,
-                        contentDescription = "Info",
-                        tint = Color.White
-                    )
+                    // Explicit action to browse parent folder when available for multi-selection
+                    if (session.isFolderNavigationAvailable &&
+                        session.source == ExternalSessionSource.MULTIPLE_EXTERNAL_IMAGES
+                    ) {
+                        IconButton(
+                            onClick = onEnterFolderBrowsing,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.15f))
+                        ) {
+                            Icon(
+                                Icons.Default.FolderOpen,
+                                contentDescription = "Browse Folder",
+                                tint = Color.White
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { showInfoDialog = currentItem },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.15f))
+                    ) {
+                        Icon(
+                            Icons.Default.Info,
+                            contentDescription = "Info",
+                            tint = Color.White
+                        )
+                    }
                 }
             }
         }
@@ -335,6 +392,18 @@ private fun ExternalViewerContent(
                             )
                         }
 
+                        if (session.isFolderNavigationAvailable &&
+                            session.source == ExternalSessionSource.MULTIPLE_EXTERNAL_IMAGES
+                        ) {
+                            IconButton(onClick = onEnterFolderBrowsing) {
+                                Icon(
+                                    Icons.Default.FolderOpen,
+                                    contentDescription = "Browse Folder",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
                         IconButton(
                             onClick = { showInfoDialog = currentItem }
                         ) {
@@ -353,6 +422,7 @@ private fun ExternalViewerContent(
     showInfoDialog?.let { item ->
         ExternalImageDetailsDialog(
             item = item,
+            session = session,
             onDismiss = { showInfoDialog = null }
         )
     }

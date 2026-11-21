@@ -21,11 +21,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.devson.pixchive.core.utils.FormatUtils
+import com.devson.pixchive.feature.gallery.model.ExternalImageSession
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageItem
 
 @Composable
 fun ExternalImageDetailsDialog(
     item: ExternalImageItem,
+    session: ExternalImageSession? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -92,6 +94,17 @@ fun ExternalImageDetailsDialog(
                     DetailItem(label = "Date", value = FormatUtils.formatDateTime(item.dateModified))
                 }
 
+                session?.folderIdentity?.let { folder ->
+                    DetailItem(label = "Parent Folder", value = folder.folderName)
+                    if (folder.folderPath.isNotBlank()) {
+                        DetailItem(label = "Folder Location", value = folder.folderPath)
+                    }
+                }
+
+                if (session?.mediaStoreId != null) {
+                    DetailItem(label = "MediaStore ID", value = session.mediaStoreId.toString())
+                }
+
                 DetailItem(
                     label = "URI",
                     value = item.uri.toString(),
@@ -148,7 +161,7 @@ private fun DetailItem(
                         imageVector = actionIcon,
                         contentDescription = "Copy",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }

@@ -30,6 +30,31 @@ object PermissionHelper {
     }
 
     /**
+     * Check if the app has permission to query MediaStore images.
+     * On Android 13+ (SDK 33+), checks READ_MEDIA_IMAGES or MANAGE_EXTERNAL_STORAGE.
+     * On Android 11-12, checks MANAGE_EXTERNAL_STORAGE or READ_EXTERNAL_STORAGE.
+     * On older versions, checks READ_EXTERNAL_STORAGE.
+     */
+    fun hasImageReadPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_MEDIA_IMAGES
+                ) == PackageManager.PERMISSION_GRANTED
+            ) {
+                return true
+            }
+        }
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
      * Get the Intent to request the appropriate permission.
      * On Android 11+, opens the "All Files Access" settings page.
      * On older versions, opens the App Details settings page.

@@ -11,6 +11,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size as ComposeSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -51,6 +55,7 @@ import coil.request.Disposable
 import coil.request.ImageRequest
 import com.devson.pixchive.core.data.FileOperationsViewModel
 import com.devson.pixchive.core.designsystem.component.PixChiveEmptyState
+import com.devson.pixchive.core.format.ImageFormatRegistry
 import com.devson.pixchive.core.utils.PermissionHelper
 import com.devson.pixchive.core.utils.ViewerImagePipeline
 import com.devson.pixchive.core.utils.ViewerPerformanceTracker
@@ -135,6 +140,7 @@ fun ExternalImageViewerScreen(
         is ExternalViewerUiState.GlobalError -> {
             ExternalViewerErrorState(
                 error = state.error,
+                rawUri = state.rawUri,
                 onDismiss = onNavigateBack,
                 context = context
             )
@@ -266,15 +272,15 @@ private fun ExternalViewerContent(
         try {
             // Next image (priority in typical forward navigation)
             if (currentIndex + 1 in items.indices) {
-                val nextUri = items[currentIndex + 1].uri
-                val nextReq = ViewerImagePipeline.buildPreloadRequest(context, nextUri)
+                val nextItem = items[currentIndex + 1]
+                val nextReq = ViewerImagePipeline.buildPreloadRequest(context, nextItem.uri, nextItem.mimeType)
                 disposables += imageLoader.enqueue(nextReq)
             }
 
             // Previous image
             if (currentIndex - 1 in items.indices) {
-                val prevUri = items[currentIndex - 1].uri
-                val prevReq = ViewerImagePipeline.buildPreloadRequest(context, prevUri)
+                val prevItem = items[currentIndex - 1]
+                val prevReq = ViewerImagePipeline.buildPreloadRequest(context, prevItem.uri, prevItem.mimeType)
                 disposables += imageLoader.enqueue(prevReq)
             }
 
@@ -341,6 +347,7 @@ private fun ExternalViewerContent(
             if (item.error != null) {
                 ExternalViewerErrorState(
                     error = item.error,
+                    rawUri = item.uri,
                     onDismiss = onNavigateBack,
                     context = context,
                     isItemError = true
@@ -356,24 +363,31 @@ private fun ExternalViewerContent(
                     }
                 }
 
-                val viewerRequest = remember(item.uri) {
-                    ViewerImagePipeline.buildViewerRequest(
-                        context = context,
-                        uri = item.uri,
-                        onError = { errorMsg ->
-                            onDecoderFailure(item.uri, errorMsg)
-                        }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (ImageFormatRegistry.supportsTransparency(item.mimeType)) {
+                        TransparencyCheckerboard(modifier = Modifier.fillMaxSize())
+                    }
+
+                    val viewerRequest = remember(item.uri, item.mimeType) {
+                        ViewerImagePipeline.buildViewerRequest(
+                            context = context,
+                            uri = item.uri,
+                            mimeType = item.mimeType,
+                            onError = { errorMsg ->
+                                onDecoderFailure(item.uri, errorMsg)
+                            }
+                        )
+                    }
+
+                    CoilZoomAsyncImage(
+                        model = viewerRequest,
+                        contentDescription = item.displayName,
+                        scrollBar = null,
+                        zoomState = zoomState,
+                        modifier = Modifier.fillMaxSize(),
+                        onTap = { onToggleControls() }
                     )
                 }
-
-                CoilZoomAsyncImage(
-                    model = viewerRequest,
-                    contentDescription = item.displayName,
-                    scrollBar = null,
-                    zoomState = zoomState,
-                    modifier = Modifier.fillMaxSize(),
-                    onTap = { onToggleControls() }
-                )
             }
         }
 
@@ -676,18 +690,41 @@ private fun DeleteActionOptionItem(
 }
 
 @Composable
+private fun TransparencyCheckerboard(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val tileSize = 20.dp.toPx()
+        val numCols = (size.width / tileSize).toInt() + 1
+        val numRows = (size.height / tileSize).toInt() + 1
+        val darkTile = Color(0xFF141416)
+        val lightTile = Color(0xFF222226)
+
+        for (r in 0 until numRows) {
+            for (c in 0 until numCols) {
+                val color = if ((r + c) % 2 == 0) darkTile else lightTile
+                drawRect(
+                    color = color,
+                    topLeft = Offset(c * tileSize, r * tileSize),
+                    size = ComposeSize(tileSize, tileSize)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ExternalViewerErrorState(
     error: ExternalImageError,
     onDismiss: () -> Unit,
     context: Context,
+    rawUri: android.net.Uri? = null,
     isItemError: Boolean = false
 ) {
     val icon: ImageVector
     val title: String
     val message: String
-    var actionText: String? = "Close"
-    var actionIcon: ImageVector? = Icons.Default.Close
-    var onAction: (() -> Unit)? = onDismiss
+    var actionText: String? = if (isItemError) null else "Close"
+    var actionIcon: ImageVector? = if (isItemError) null else Icons.Default.Close
+    var onAction: (() -> Unit)? = if (isItemError) null else onDismiss
     var secondaryText: String? = null
     var onSecondaryAction: (() -> Unit)? = null
 
@@ -702,6 +739,23 @@ private fun ExternalViewerErrorState(
             icon = Icons.Default.BrokenImage
             title = "Unsupported Format"
             message = "This image format (${error.mimeType}) cannot be displayed: ${error.reason}"
+            if (rawUri != null) {
+                actionText = "Open with Another App"
+                actionIcon = Icons.AutoMirrored.Filled.OpenInNew
+                onAction = {
+                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(rawUri, error.mimeType.ifEmpty { "image/*" })
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try {
+                        context.startActivity(Intent.createChooser(viewIntent, "Open format with"))
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "No app available to open this format", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                secondaryText = if (isItemError) null else "Close"
+                onSecondaryAction = onDismiss
+            }
         }
 
         is ExternalImageError.NotAnImage -> {
@@ -725,7 +779,7 @@ private fun ExternalViewerErrorState(
                     context.startActivity(PermissionHelper.getStoragePermissionSettingsIntent(context))
                 } catch (_: Exception) {}
             }
-            secondaryText = "Close"
+            secondaryText = if (isItemError) null else "Close"
             onSecondaryAction = onDismiss
         }
 
@@ -739,6 +793,23 @@ private fun ExternalViewerErrorState(
             icon = Icons.Default.BrokenImage
             title = "Decoder Error"
             message = "The image could not be decoded. The file may be damaged or incomplete."
+            if (rawUri != null) {
+                actionText = "Open with Another App"
+                actionIcon = Icons.AutoMirrored.Filled.OpenInNew
+                onAction = {
+                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(rawUri, "image/*")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try {
+                        context.startActivity(Intent.createChooser(viewIntent, "Open image with"))
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "No app available to open this image", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                secondaryText = if (isItemError) null else "Close"
+                onSecondaryAction = onDismiss
+            }
         }
     }
 
@@ -752,11 +823,11 @@ private fun ExternalViewerErrorState(
             icon = icon,
             title = title,
             message = message,
-            actionButtonText = if (isItemError) null else actionText,
-            actionButtonIcon = if (isItemError) null else actionIcon,
-            onActionClick = if (isItemError) null else onAction,
-            secondaryButtonText = if (isItemError) null else secondaryText,
-            onSecondaryActionClick = if (isItemError) null else onSecondaryAction
+            actionButtonText = actionText,
+            actionButtonIcon = actionIcon,
+            onActionClick = onAction,
+            secondaryButtonText = secondaryText,
+            onSecondaryActionClick = onSecondaryAction
         )
     }
 }

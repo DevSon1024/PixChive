@@ -472,7 +472,7 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
             } catch (_: Exception) {}
         }
 
-        val itemError = when (validation) {
+        var itemError: ExternalImageError? = when (validation) {
             is ValidationResult.Valid -> {
                 mimeType = validation.mimeType
                 null
@@ -495,6 +495,9 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
                     height = options.outHeight
                     if (options.outMimeType != null) {
                         mimeType = ImageMimeTypeResolver.normalizeMimeType(options.outMimeType) ?: mimeType
+                    }
+                    if (options.outWidth == -1 && options.outHeight == -1) {
+                        itemError = ExternalImageError.DecoderFailure("The image data is corrupted or incomplete.")
                     }
                 }
             } catch (_: Exception) {}

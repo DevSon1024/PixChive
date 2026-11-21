@@ -2,6 +2,7 @@ package com.devson.pixchive.core.utils
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import coil.Coil
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
@@ -33,18 +34,24 @@ object ViewerImagePipeline {
     fun buildViewerRequest(
         context: Context,
         uri: Uri,
+        mimeType: String? = null,
         onSuccess: (() -> Unit)? = null,
         onError: ((String) -> Unit)? = null
     ): ImageRequest {
         val targetSize = getTargetDisplaySize(context)
         val startTime = System.currentTimeMillis()
 
+        // GIF drawables on API < 28 (MovieDrawable) require software canvas rendering
+        val isAnimatedGifOnOlderAndroid = Build.VERSION.SDK_INT < Build.VERSION_CODES.P &&
+            (mimeType == "image/gif" || uri.path?.endsWith(".gif", ignoreCase = true) == true)
+        val allowHardware = !isAnimatedGifOnOlderAndroid
+
         return ImageRequest.Builder(context)
             .data(uri)
             .size(targetSize)
             .precision(Precision.INEXACT) // Enables inSampleSize power-of-2 downsampling
             .scale(Scale.FIT)
-            .allowHardware(true)
+            .allowHardware(allowHardware)
             .setParameter("full_res", true) // Bypasses low-res 512px OS thumbnail fetcher
             .memoryCacheKey("viewer_${uri}")
             .diskCacheKey("viewer_${uri}")
@@ -71,16 +78,21 @@ object ViewerImagePipeline {
      */
     fun buildPreloadRequest(
         context: Context,
-        uri: Uri
+        uri: Uri,
+        mimeType: String? = null
     ): ImageRequest {
         val targetSize = getTargetDisplaySize(context)
+
+        val isAnimatedGifOnOlderAndroid = Build.VERSION.SDK_INT < Build.VERSION_CODES.P &&
+            (mimeType == "image/gif" || uri.path?.endsWith(".gif", ignoreCase = true) == true)
+        val allowHardware = !isAnimatedGifOnOlderAndroid
 
         return ImageRequest.Builder(context)
             .data(uri)
             .size(targetSize)
             .precision(Precision.INEXACT)
             .scale(Scale.FIT)
-            .allowHardware(true)
+            .allowHardware(allowHardware)
             .setParameter("full_res", true)
             .memoryCacheKey("viewer_${uri}")
             .diskCacheKey("viewer_${uri}")

@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
+import com.devson.pixchive.core.format.FormatSupportStatus
+import com.devson.pixchive.core.format.ImageFormatRegistry
 import java.io.InputStream
 import java.util.Locale
 
@@ -31,7 +33,8 @@ object ImageMimeTypeResolver {
         "image/heif-sequence" to "image/heif",
         "image/x-icon" to "image/x-icon",
         "image/vnd.microsoft.icon" to "image/x-icon",
-        "image/x-adobe-dng" to "image/x-adobe-dng"
+        "image/x-adobe-dng" to "image/x-adobe-dng",
+        "image/x-jxl" to "image/jxl"
     )
 
     /**
@@ -57,6 +60,7 @@ object ImageMimeTypeResolver {
         "cur" to "image/x-icon",
         "tif" to "image/tiff",
         "tiff" to "image/tiff",
+        "jxl" to "image/jxl",
         "svg" to "image/svg+xml",
         "svgz" to "image/svg+xml",
         "dng" to "image/x-adobe-dng",
@@ -115,8 +119,11 @@ object ImageMimeTypeResolver {
         if (fileNameOrPath.isNullOrBlank()) return null
         val clean = fileNameOrPath.substringBefore('?').substringBefore('#')
         val lastSegment = clean.substringAfterLast('/', clean)
-        val ext = lastSegment.substringAfterLast('.', "")
-        return if (ext.isNotEmpty() && ext != lastSegment) ext.lowercase(Locale.ROOT) else null
+        val withoutLeadingDot = lastSegment.removePrefix(".")
+        val dotIndex = withoutLeadingDot.lastIndexOf('.')
+        if (dotIndex == -1) return null
+        val ext = withoutLeadingDot.substring(dotIndex + 1)
+        return if (ext.isNotEmpty()) ext.lowercase(Locale.ROOT) else null
     }
 
     /**
@@ -192,25 +199,58 @@ object ImageMimeTypeResolver {
             return "image/tiff"
         }
 
-        // ICO: 00 00 01 00
+        // ICO / CUR: 00 00 01 00 (Icon) or 00 00 02 00 (Cursor)
         if (bytesRead >= 4 &&
             header[0] == 0x00.toByte() && header[1] == 0x00.toByte() &&
-            header[2] == 0x01.toByte() && header[3] == 0x00.toByte()
+            (header[2] == 0x01.toByte() || header[2] == 0x02.toByte()) &&
+            header[3] == 0x00.toByte()
         ) {
             return "image/x-icon"
+        }
+
+        // JPEG XL: Bare codestream (FF 0A) or ISO BMFF box (00 00 00 0C 4A 58 4C 20 0D 0A 87 0A)
+        if (bytesRead >= 2 && header[0] == 0xFF.toByte() && header[1] == 0x0A.toByte()) {
+            return "image/jxl"
+        }
+        if (bytesRead >= 12 &&
+            header[0] == 0x00.toByte() && header[1] == 0x00.toByte() &&
+            header[2] == 0x00.toByte() && header[3] == 0x0C.toByte() &&
+            header[4] == 0x4A.toByte() && header[5] == 0x58.toByte() &&
+            header[6] == 0x4C.toByte() && header[7] == 0x20.toByte()
+        ) {
+            return "image/jxl"
+        }
+
+        // WBMP: header type 0 (00 00 [width > 0] [height > 0])
+        if (bytesRead >= 4 &&
+            header[0] == 0x00.toByte() && header[1] == 0x00.toByte() &&
+            header[2] > 0 && header[3] > 0
+        ) {
+            return "image/vnd.wap.wbmp"
         }
 
         return null
     }
 
     /**
-     * Resolves the MIME type of a URI by querying ContentResolver.getType,
-     * falling back to extension matching, and sniffing stream magic bytes if accessible.
+     * Resolves the MIME type of a URI by prioritizing stream magic bytes sniffing,
+     * falling back to ContentResolver.getType, and using extension lookups.
+     * Accurately handles MIME/extension mismatches and files with no extension.
      */
     fun resolveMimeType(context: Context, uri: Uri): String? {
         val resolver = context.contentResolver
 
-        // 1. ContentResolver.getType(uri)
+        // 1. Direct stream header sniffing (Highest priority: guarantees accuracy on mismatches and extensionless files)
+        try {
+            resolver.openInputStream(uri)?.use { stream ->
+                val sniffed = sniffImageMimeType(stream)
+                if (sniffed != null) return sniffed
+            }
+        } catch (_: Exception) {
+            // Cannot open stream; proceed to metadata and extension lookups
+        }
+
+        // 2. ContentResolver.getType(uri)
         if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
             try {
                 val type = resolver.getType(uri)
@@ -223,7 +263,7 @@ object ImageMimeTypeResolver {
             }
         }
 
-        // 2. Query DISPLAY_NAME for extension lookup (if content:// URI)
+        // 3. Query DISPLAY_NAME for extension lookup (if content:// URI)
         if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
             try {
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -242,21 +282,11 @@ object ImageMimeTypeResolver {
             }
         }
 
-        // 3. Extension from URI path or segment
+        // 4. Extension from URI path or segment
         val pathExt = extractExtension(uri.lastPathSegment ?: uri.path)
         val extMime = getMimeTypeFromExtension(pathExt)
         if (extMime != null) {
             return extMime
-        }
-
-        // 4. Fallback to stream header sniffing
-        try {
-            resolver.openInputStream(uri)?.use { stream ->
-                val sniffed = sniffImageMimeType(stream)
-                if (sniffed != null) return sniffed
-            }
-        } catch (_: Exception) {
-            // Cannot read stream
         }
 
         return null
@@ -264,21 +294,11 @@ object ImageMimeTypeResolver {
 
     /**
      * Checks if the device's Android OS version has native decoder support for the format.
-     * Prevents falsely promising decoder support for newer formats on older Android versions.
+     * Delegates to ImageFormatRegistry to maintain a single source of truth.
      */
     fun isPlatformDecoderSupported(mimeType: String?): Boolean {
         val normalized = normalizeMimeType(mimeType) ?: return false
-        return when (normalized) {
-            "image/jpeg", "image/png", "image/gif", "image/bmp", "image/vnd.wap.wbmp" -> true
-            "image/webp" -> true
-            "image/heic", "image/heif" -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-            "image/avif" -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            "image/x-adobe-dng" -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-            "image/x-icon" -> true
-            "image/tiff" -> false // BitmapFactory does not natively decode TIFF without external library
-            "image/svg+xml" -> false // Standard Android BitmapFactory does not decode SVG without SVG library
-            else -> false
-        }
+        return ImageFormatRegistry.isSupportedOnPlatform(normalized)
     }
 
     /**
@@ -295,11 +315,12 @@ object ImageMimeTypeResolver {
 
     /**
      * Validates whether a URI is a readable, decodable image.
+     * Accurately distinguishes unsupported formats from inaccessible URIs.
      */
     fun validateImageUri(context: Context, uri: Uri): ValidationResult {
         val resolver = context.contentResolver
 
-        // 1. Check readability & test opening input stream
+        // 1. Check readability & test opening input stream (Catches permission and file accessibility errors)
         val stream = try {
             resolver.openInputStream(uri)
         } catch (e: SecurityException) {
@@ -314,31 +335,32 @@ object ImageMimeTypeResolver {
             return ValidationResult.FileNotFound("Stream is null")
         }
 
-        // 2. Sniff stream header or resolve MIME type
+        // 2. Sniff stream header directly from the open stream
         val sniffedMime = try {
             stream.use { sniffImageMimeType(it) }
         } catch (_: Exception) {
             null
         }
 
+        // Fall back to metadata resolution if stream sniffing did not match known magic bytes
         val resolvedMime = sniffedMime ?: resolveMimeType(context, uri)
 
         if (resolvedMime == null || !isImageMimeType(resolvedMime)) {
             return ValidationResult.NotAnImage(resolvedMime)
         }
 
-        if (!isPlatformDecoderSupported(resolvedMime)) {
-            val minVersion = when (resolvedMime) {
-                "image/avif" -> "Android 12 (API 31)"
-                "image/heic", "image/heif" -> "Android 9 (API 28)"
-                else -> "a newer Android version"
+        // 3. Check format capability via ImageFormatRegistry
+        return when (val status = ImageFormatRegistry.getFormatStatus(resolvedMime)) {
+            is FormatSupportStatus.Supported -> ValidationResult.Valid(resolvedMime)
+            is FormatSupportStatus.RequiresNewerAndroid -> {
+                ValidationResult.UnsupportedPlatformFormat(resolvedMime, status.userFriendlyMessage)
             }
-            return ValidationResult.UnsupportedPlatformFormat(
-                resolvedMime,
-                "Format '$resolvedMime' requires $minVersion. Current version is Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})."
-            )
+            is FormatSupportStatus.Unsupported -> {
+                ValidationResult.UnsupportedPlatformFormat(resolvedMime, status.reason)
+            }
+            is FormatSupportStatus.NotAnImage -> {
+                ValidationResult.NotAnImage(status.detectedMimeType)
+            }
         }
-
-        return ValidationResult.Valid(resolvedMime)
     }
 }

@@ -80,6 +80,10 @@ class MediaStoreImageThumbnailFetcher(
             if (data.scheme != SCHEME_CONTENT || data.authority != MediaStore.AUTHORITY || !data.pathSegments.any { it == "images" }) {
                 return false
             }
+            // Skip thumbnail fetcher when full-resolution or viewer mode is explicitly requested
+            if (options.parameters.value<Boolean>("full_res") == true || options.parameters.value<Boolean>("viewer") == true) {
+                return false
+            }
             // Skip GIF files so Coil's GifDecoder/ImageDecoderDecoder decodes and animates them properly
             val type = try { options.context.contentResolver.getType(data) } catch (_: Exception) { null }
             if (type.equals("image/gif", ignoreCase = true) || data.path?.endsWith(".gif", ignoreCase = true) == true) {

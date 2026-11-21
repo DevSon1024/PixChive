@@ -29,8 +29,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.request.CachePolicy
-import coil.request.ImageRequest
+import com.devson.pixchive.core.utils.ViewerImagePipeline
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageItem
 
 @Composable
@@ -81,14 +80,7 @@ fun ImageThumbnailStrip(
                 ) { index, item ->
                     val isSelected = index == currentIndex
                     val thumbnailRequest = remember(item.uri) {
-                        ImageRequest.Builder(context)
-                            .data(item.uri)
-                            .size(128) // strictly downsample to 128px for thumbnail strip
-                            .allowHardware(true)
-                            .crossfade(false)
-                            .memoryCachePolicy(CachePolicy.ENABLED)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .build()
+                        ViewerImagePipeline.buildThumbnailRequest(context, item.uri, 128)
                     }
 
                     Box(

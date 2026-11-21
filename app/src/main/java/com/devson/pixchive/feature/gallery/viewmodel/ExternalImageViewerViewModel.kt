@@ -16,6 +16,8 @@ import com.devson.pixchive.core.data.models.GalleryImage
 import com.devson.pixchive.core.utils.ImageMimeTypeResolver
 import com.devson.pixchive.core.utils.ImageMimeTypeResolver.ValidationResult
 import com.devson.pixchive.core.utils.PermissionHelper
+import com.devson.pixchive.core.utils.ViewerImagePipeline
+import com.devson.pixchive.core.utils.ViewerPerformanceTracker
 import com.devson.pixchive.feature.gallery.intent.ExternalImageIntentProcessor
 import com.devson.pixchive.feature.gallery.model.ExternalImageSession
 import com.devson.pixchive.feature.gallery.model.ExternalSessionSource
@@ -133,6 +135,9 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
      * Returns true if all items were deleted and the viewer should close.
      */
     fun onImageDeleted(deletedUri: Uri): Boolean {
+        // Evict from Coil memory and disk caches
+        ViewerImagePipeline.evictFromCache(getApplication(), deletedUri)
+
         val current = _uiState.value
         if (current is ExternalViewerUiState.Content) {
             val updatedItems = current.session.items.filter { it.uri != deletedUri }
@@ -158,10 +163,17 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
         return true
     }
 
+    override fun onCleared() {
+        super.onCleared()
+        ViewerPerformanceTracker.logMemorySnapshot("ExternalViewer:onCleared")
+        lastProcessedSignature = null
+    }
+
     /**
      * Handles an incoming image intent from onCreate or onNewIntent.
      */
     fun handleIntent(context: Context, intent: Intent) {
+        ViewerPerformanceTracker.onIntentReceived()
         val processed = ExternalImageIntentProcessor.process(intent)
         if (!processed.isExplicitImageIntent) {
             return

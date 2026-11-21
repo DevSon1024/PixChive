@@ -44,12 +44,16 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.Coil
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
+import coil.request.Disposable
 import coil.request.ImageRequest
 import com.devson.pixchive.core.data.FileOperationsViewModel
 import com.devson.pixchive.core.designsystem.component.PixChiveEmptyState
 import com.devson.pixchive.core.utils.PermissionHelper
+import com.devson.pixchive.core.utils.ViewerImagePipeline
+import com.devson.pixchive.core.utils.ViewerPerformanceTracker
 import com.devson.pixchive.feature.gallery.model.ExternalImageSession
 import com.devson.pixchive.feature.gallery.model.ExternalSessionSource
 import com.devson.pixchive.feature.gallery.ui.components.*
@@ -59,6 +63,7 @@ import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewMode
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalViewerUiState
 import com.github.panpf.zoomimage.CoilZoomAsyncImage
 import com.github.panpf.zoomimage.rememberCoilZoomState
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -208,6 +213,7 @@ private fun ExternalViewerContent(
     var isThumbnailStripVisible by remember { mutableStateOf(items.size > 1) }
     var showInfoDialog by remember { mutableStateOf<ExternalImageItem?>(null) }
     var showDeleteSheet by remember { mutableStateOf(false) }
+    var previousPage by remember { mutableIntStateOf(initialIndex) }
 
     val pendingIntentSender by fileOpsViewModel.pendingIntentSender.collectAsState()
     val intentSenderLauncher = rememberLauncherForActivityResult(
@@ -230,11 +236,53 @@ private fun ExternalViewerContent(
         }
     }
 
-    // Notify ViewModel when user swipes to a different page and reset inactivity timer
+    // Page navigation latency & diagnostics, viewmodel notification, and touch reset
     LaunchedEffect(pagerState.currentPage) {
-        onPageChanged(pagerState.currentPage)
+        val newPage = pagerState.currentPage
+        if (newPage != previousPage) {
+            ViewerPerformanceTracker.onPageNavigationStarted(previousPage, newPage)
+            ViewerPerformanceTracker.onPageNavigationCompleted(newPage)
+            previousPage = newPage
+        }
+        if (newPage % 10 == 0) {
+            ViewerPerformanceTracker.logMemorySnapshot("Page_$newPage")
+        }
+        onPageChanged(newPage)
         onUserInteraction()
         isCurrentPageZoomed = false
+    }
+
+    // Bounded adjacent image preloading (1 forward, 1 backward, debounced to cancel rapid swiping)
+    LaunchedEffect(pagerState.currentPage, items) {
+        val currentIndex = pagerState.currentPage
+        if (items.isEmpty()) return@LaunchedEffect
+
+        // Debounce rapid swiping before kicking off adjacent image decodes
+        delay(150L)
+
+        val imageLoader = Coil.imageLoader(context)
+        val disposables = mutableListOf<Disposable>()
+
+        try {
+            // Next image (priority in typical forward navigation)
+            if (currentIndex + 1 in items.indices) {
+                val nextUri = items[currentIndex + 1].uri
+                val nextReq = ViewerImagePipeline.buildPreloadRequest(context, nextUri)
+                disposables += imageLoader.enqueue(nextReq)
+            }
+
+            // Previous image
+            if (currentIndex - 1 in items.indices) {
+                val prevUri = items[currentIndex - 1].uri
+                val prevReq = ViewerImagePipeline.buildPreloadRequest(context, prevUri)
+                disposables += imageLoader.enqueue(prevReq)
+            }
+
+            // Keep preloading active until page changes or composable unmounts
+            awaitCancellation()
+        } finally {
+            disposables.forEach { it.dispose() }
+        }
     }
 
     // When session transitions (e.g. from single item to folder browsing), reposition pager without unintended jumps
@@ -263,15 +311,8 @@ private fun ExternalViewerContent(
                 animationSpec = tween(durationMillis = 400),
                 label = "AmbientBlur"
             ) { item ->
-                val blurRequest = remember(item.id) {
-                    ImageRequest.Builder(context)
-                        .data(item.uri)
-                        .size(192) // lightweight thumbnail for ambient blur
-                        .allowHardware(true)
-                        .crossfade(false)
-                        .memoryCachePolicy(CachePolicy.ENABLED)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .build()
+                val blurRequest = remember(item.uri) {
+                    ViewerImagePipeline.buildThumbnailRequest(context, item.uri, 192)
                 }
                 AsyncImage(
                     model = blurRequest,
@@ -315,8 +356,18 @@ private fun ExternalViewerContent(
                     }
                 }
 
+                val viewerRequest = remember(item.uri) {
+                    ViewerImagePipeline.buildViewerRequest(
+                        context = context,
+                        uri = item.uri,
+                        onError = { errorMsg ->
+                            onDecoderFailure(item.uri, errorMsg)
+                        }
+                    )
+                }
+
                 CoilZoomAsyncImage(
-                    model = item.uri,
+                    model = viewerRequest,
                     contentDescription = item.displayName,
                     scrollBar = null,
                     zoomState = zoomState,
@@ -497,8 +548,11 @@ private fun ExternalViewerContent(
                     tonalElevation = 1.dp,
                     modifier = Modifier.size(96.dp)
                 ) {
+                    val deleteThumbRequest = remember(currentItem.uri) {
+                        ViewerImagePipeline.buildThumbnailRequest(context, currentItem.uri, 128)
+                    }
                     AsyncImage(
-                        model = currentItem.uri,
+                        model = deleteThumbRequest,
                         contentDescription = "Image preview",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

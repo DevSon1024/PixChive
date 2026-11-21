@@ -3,6 +3,7 @@ package com.devson.pixchive
 import android.app.Application
 import android.graphics.Bitmap
 import android.os.Build
+import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.GifDecoder
@@ -13,6 +14,7 @@ import coil.request.CachePolicy
 import com.devson.pixchive.core.data.local.AppDatabase
 import com.devson.pixchive.core.utils.AppLogger
 import com.devson.pixchive.core.data.MediaStoreImageThumbnailFetcher
+import com.devson.pixchive.core.utils.ViewerPerformanceTracker
 
 class PixChiveApplication : Application(), ImageLoaderFactory {
 
@@ -23,7 +25,30 @@ class PixChiveApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
+        ViewerPerformanceTracker.init(this)
         database = AppDatabase.getDatabase(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        try {
+            val loader = Coil.imageLoader(this)
+            if (level >= TRIM_MEMORY_BACKGROUND) {
+                loader.memoryCache?.clear()
+                ViewerPerformanceTracker.logMemorySnapshot("onTrimMemory:Clear")
+            } else if (level >= TRIM_MEMORY_UI_HIDDEN || level >= TRIM_MEMORY_RUNNING_CRITICAL) {
+                loader.memoryCache?.trimMemory(level)
+                ViewerPerformanceTracker.logMemorySnapshot("onTrimMemory:Trim")
+            }
+        } catch (_: Exception) {}
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        try {
+            Coil.imageLoader(this).memoryCache?.clear()
+            ViewerPerformanceTracker.logMemorySnapshot("onLowMemory:Clear")
+        } catch (_: Exception) {}
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -38,9 +63,10 @@ class PixChiveApplication : Application(), ImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    // 50% of available RAM — keeps decoded bitmaps warm across
-                    // rapid scrolling and screen transitions.
-                    .maxSizePercent(0.50)
+                    // 35% of available app heap — keeps decoded bitmaps warm
+                    // without causing GC pressure or low-memory thrashing
+                    .maxSizePercent(0.35)
+                    .strongReferencesEnabled(true)
                     .build()
             }
             .diskCache {
@@ -56,7 +82,6 @@ class PixChiveApplication : Application(), ImageLoaderFactory {
             .networkCachePolicy(CachePolicy.ENABLED)
             .respectCacheHeaders(false)
             .crossfade(false)
-            .bitmapConfig(Bitmap.Config.RGB_565)
             .allowHardware(true)
             .build()
     }

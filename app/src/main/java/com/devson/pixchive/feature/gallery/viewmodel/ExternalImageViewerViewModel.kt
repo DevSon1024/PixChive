@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.devson.pixchive.core.data.MediaStoreRepository
 import com.devson.pixchive.core.data.PreferencesManager
@@ -103,7 +104,16 @@ sealed interface ExternalViewerUiState {
  * ViewModel responsible for managing incoming external image intents, creating external image
  * sessions, and discovering neighbouring images via MediaStore when authorized.
  */
-class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(application) {
+class ExternalImageViewerViewModel(
+    application: Application,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
+) : AndroidViewModel(application) {
+
+    companion object {
+        const val KEY_SAVED_PAGE = "external_viewer_saved_page"
+        const val KEY_SAVED_URI = "external_viewer_saved_uri"
+        const val KEY_SAVED_SIGNATURE = "external_viewer_saved_signature"
+    }
 
     private val repository = MediaStoreRepository(application)
     private val preferencesManager = PreferencesManager(application)
@@ -123,6 +133,10 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
 
     // Tracks signature of last processed intent to prevent reprocessing on config changes
     private var lastProcessedSignature: String? = null
+
+    fun getSavedPageIndex(): Int? = savedStateHandle[KEY_SAVED_PAGE]
+    fun getSavedActiveUri(): String? = savedStateHandle[KEY_SAVED_URI]
+    fun getSavedSignature(): String? = savedStateHandle[KEY_SAVED_SIGNATURE]
 
     fun toggleFavorite(uri: Uri) {
         viewModelScope.launch {
@@ -186,6 +200,18 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
         }
         lastProcessedSignature = signature
 
+        val savedSignature: String? = savedStateHandle[KEY_SAVED_SIGNATURE]
+        val savedPage: Int? = savedStateHandle[KEY_SAVED_PAGE]
+        val savedUriStr: String? = savedStateHandle[KEY_SAVED_URI]
+        val isRestoringFromDeath = savedSignature == signature
+
+        // Store active signature in savedStateHandle
+        savedStateHandle[KEY_SAVED_SIGNATURE] = signature
+        if (!isRestoringFromDeath) {
+            savedStateHandle[KEY_SAVED_PAGE] = 0
+            savedStateHandle[KEY_SAVED_URI] = processed.uris.firstOrNull()?.toString()
+        }
+
         if (processed.uris.isEmpty()) {
             _uiState.value = ExternalViewerUiState.GlobalError(ExternalImageError.NoUriProvided)
             _navigationChannel.trySend(0)
@@ -231,7 +257,14 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
                 _navigationChannel.send(0)
 
                 // Launch folder discovery asynchronously off the main thread
-                discoverNeighbouringImages(context, singleItem, processed.permissionFlags)
+                discoverNeighbouringImages(
+                    context = context,
+                    openedItem = singleItem,
+                    permissionFlags = processed.permissionFlags,
+                    isRestoringFromDeath = isRestoringFromDeath,
+                    savedPage = savedPage,
+                    savedUriStr = savedUriStr
+                )
             } else {
                 // Multi-selection flow: display received images in exact order without silently expanding
                 val resolvedItems = withContext(Dispatchers.IO) {
@@ -248,11 +281,18 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
                     return@launch
                 }
 
+                val initialMultiIndex = if (isRestoringFromDeath && savedPage != null) {
+                    savedPage.coerceIn(0, (resolvedItems.size - 1).coerceAtLeast(0))
+                } else {
+                    0
+                }
+                val initialActiveUri = resolvedItems.getOrNull(initialMultiIndex)?.uri ?: resolvedItems.first().uri
+
                 val multiSession = ExternalImageSession(
                     uris = resolvedItems.map { it.uri },
                     items = resolvedItems,
                     initialUri = resolvedItems.first().uri,
-                    currentUri = resolvedItems.first().uri,
+                    currentUri = initialActiveUri,
                     source = ExternalSessionSource.MULTIPLE_EXTERNAL_IMAGES,
                     mediaStoreId = null,
                     folderIdentity = null,
@@ -260,8 +300,8 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
                     isFolderNavigationAvailable = false
                 )
 
-                _uiState.value = ExternalViewerUiState.Content(multiSession, initialIndex = 0)
-                _navigationChannel.send(0)
+                _uiState.value = ExternalViewerUiState.Content(multiSession, initialIndex = initialMultiIndex)
+                _navigationChannel.send(initialMultiIndex)
 
                 // Check if folder navigation can be made available for this multi-selection
                 checkFolderAvailableForMulti(context, resolvedItems.first().uri)
@@ -276,7 +316,10 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
     private fun discoverNeighbouringImages(
         context: Context,
         openedItem: ExternalImageItem,
-        permissionFlags: Int
+        permissionFlags: Int,
+        isRestoringFromDeath: Boolean = false,
+        savedPage: Int? = null,
+        savedUriStr: String? = null
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             // Check storage / media read permission before querying MediaStore
@@ -304,18 +347,40 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
             )
             if (folderImages.isEmpty()) return@launch
 
-            val targetIndex = MediaStoreRepository.findImagePosition(
-                images = folderImages,
-                targetId = metadata.id,
-                targetUri = openedItem.uri,
-                targetDisplayName = openedItem.displayName,
-                targetSize = openedItem.size
-            )
+            val targetIndex = if (isRestoringFromDeath) {
+                val restoredPos = MediaStoreRepository.findImagePosition(
+                    images = folderImages,
+                    targetUriString = savedUriStr
+                )
+                if (restoredPos != -1) {
+                    restoredPos
+                } else if (savedPage != null && savedPage in folderImages.indices) {
+                    savedPage
+                } else {
+                    MediaStoreRepository.findImagePosition(
+                        images = folderImages,
+                        targetId = metadata.id,
+                        targetUri = openedItem.uri,
+                        targetDisplayName = openedItem.displayName,
+                        targetSize = openedItem.size
+                    )
+                }
+            } else {
+                MediaStoreRepository.findImagePosition(
+                    images = folderImages,
+                    targetId = metadata.id,
+                    targetUri = openedItem.uri,
+                    targetDisplayName = openedItem.displayName,
+                    targetSize = openedItem.size
+                )
+            }
             if (targetIndex < 0) return@launch
+
+            val activeTargetItem = folderImages[targetIndex]
 
             // Convert folder images to ExternalImageItem list, preserving openedItem's decoded dimensions
             val folderItems = folderImages.mapIndexed { index, img ->
-                if (index == targetIndex) {
+                if (img.id == metadata.id) {
                     openedItem.copy(
                         id = "media_${img.id}",
                         uri = img.uri
@@ -329,7 +394,7 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
                 uris = folderItems.map { it.uri },
                 items = folderItems,
                 initialUri = openedItem.uri,
-                currentUri = openedItem.uri,
+                currentUri = activeTargetItem.uri,
                 source = ExternalSessionSource.FOLDER_BROWSING,
                 mediaStoreId = metadata.id,
                 folderIdentity = folderIdentity,
@@ -420,6 +485,7 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
 
     /**
      * Updates currentUri when the user scrolls to a different image page.
+     * Persists current page index and active URI in SavedStateHandle for process death restoration.
      */
     fun onPageChanged(pageIndex: Int) {
         val current = _uiState.value
@@ -433,6 +499,12 @@ class ExternalImageViewerViewModel(application: Application) : AndroidViewModel(
                             currentUri = currentItem.uri
                         )
                     )
+                }
+                // Persist active position and URI in SavedStateHandle for process death restoration
+                savedStateHandle[KEY_SAVED_PAGE] = pageIndex
+                savedStateHandle[KEY_SAVED_URI] = currentItem.uri.toString()
+                lastProcessedSignature?.let { signature ->
+                    savedStateHandle[KEY_SAVED_SIGNATURE] = signature
                 }
             }
         }

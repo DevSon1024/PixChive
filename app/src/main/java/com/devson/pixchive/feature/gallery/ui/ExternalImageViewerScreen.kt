@@ -291,9 +291,10 @@ private fun ExternalViewerContent(
         }
     }
 
-    // When session transitions (e.g. from single item to folder browsing), reposition pager without unintended jumps
-    LaunchedEffect(session.source, initialIndex) {
-        if (pagerState.currentPage != initialIndex && initialIndex in items.indices) {
+    // When session transitions (e.g. from single item to folder browsing) or a new external intent arrives,
+    // reposition pager to initialIndex without unintended jumps
+    LaunchedEffect(session.source, initialIndex, session.initialUri) {
+        if (initialIndex in items.indices && pagerState.currentPage != initialIndex) {
             pagerState.scrollToPage(initialIndex)
         }
     }

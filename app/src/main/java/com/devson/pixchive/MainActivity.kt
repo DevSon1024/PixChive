@@ -21,6 +21,7 @@ import com.devson.pixchive.core.data.PreferencesManager
 import com.devson.pixchive.core.designsystem.theme.AppThemePalette
 import com.devson.pixchive.core.designsystem.theme.PixchiveTheme
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewModel
+import com.devson.pixchive.feature.gallery.viewmodel.ExternalViewerUiState
 import com.devson.pixchive.navigation.PixChiveApp
 
 class MainActivity : ComponentActivity() {
@@ -31,10 +32,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Only process the launching intent on initial activity creation.
-        // On activity recreation (e.g. rotation, theme changes), savedInstanceState is non-null,
-        // and the ViewModel already retains the active image state to prevent reprocessing.
-        if (savedInstanceState == null) {
+        // Only process the launching intent on initial activity creation or after process death.
+        // On activity recreation (e.g. rotation, fold, theme changes), savedInstanceState is non-null,
+        // and the ViewModel already retains the active image state (uiState !is Idle) to prevent reprocessing.
+        // On process death, savedInstanceState is non-null but ViewModel uiState is Idle, so we process
+        // the intent to allow session restoration via SavedStateHandle.
+        if (savedInstanceState == null || externalViewerViewModel.uiState.value is ExternalViewerUiState.Idle) {
             handleIncomingIntent(intent)
         }
 

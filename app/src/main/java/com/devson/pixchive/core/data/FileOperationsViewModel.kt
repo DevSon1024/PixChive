@@ -4,10 +4,15 @@ import android.app.Application
 import android.app.RecoverableSecurityException
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.content.IntentSender
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
-import android.media.MediaScannerConnection
+import android.widget.Toast
+import androidx.annotation.RequiresApi
+import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,9 +25,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.content.Intent
-import android.widget.Toast
-import androidx.core.content.FileProvider
 
 /**
  * Tracks which file action is waiting for a system permission grant (IntentSender result).
@@ -452,21 +454,25 @@ class FileOperationsViewModel(application: Application) : AndroidViewModel(appli
 
     // PRIVATE HELPERS
 
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun extractRecoverableIntentSender(e: Exception): IntentSender? {
+        return (e as? RecoverableSecurityException)?.userAction?.actionIntent?.intentSender
+    }
+
     private suspend fun executeDeleteApi29(context: Context, uris: List<Uri>) {
         withContext(Dispatchers.IO) {
             val failedUris = mutableListOf<Uri>()
             for (uri in uris) {
                 try {
                     context.contentResolver.delete(uri, null, null)
-                } catch (e: RecoverableSecurityException) {
-                    // Collect one IntentSender for first failed file only (API 29 limitation)
-                    // Store the full list as pending so all can be retried
-                    if (pendingAction == null) {
-                        pendingAction = PendingFileAction.Delete(uris)
-                        _pendingIntentSender.value = e.userAction.actionIntent.intentSender
-                    }
-                    failedUris.add(uri)
                 } catch (e: Exception) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val sender = extractRecoverableIntentSender(e)
+                        if (sender != null && pendingAction == null) {
+                            pendingAction = PendingFileAction.Delete(uris)
+                            _pendingIntentSender.value = sender
+                        }
+                    }
                     failedUris.add(uri)
                 }
             }
@@ -487,9 +493,16 @@ class FileOperationsViewModel(application: Application) : AndroidViewModel(appli
                 }
                 context.contentResolver.update(uri, values, null, null)
                 _operationResult.value = "Renamed to \"$newName\" successfully."
-            } catch (e: RecoverableSecurityException) {
-                pendingAction = PendingFileAction.Rename(uri, newName)
-                _pendingIntentSender.value = e.userAction.actionIntent.intentSender
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val sender = extractRecoverableIntentSender(e)
+                    if (sender != null) {
+                        pendingAction = PendingFileAction.Rename(uri, newName)
+                        _pendingIntentSender.value = sender
+                        return@withContext
+                    }
+                }
+                _operationResult.value = "Rename failed: ${e.localizedMessage}"
             }
         }
     }

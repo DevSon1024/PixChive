@@ -1,5 +1,6 @@
 package com.devson.pixchive.navigation
 
+import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,6 +43,7 @@ import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewMode
 /**
  * Root App Shell for PixChive with responsive Scaffold and floating 4-tab capsule navigation.
  */
+@SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @Composable
 fun PixChiveApp(
     navController: NavHostController = rememberNavController()

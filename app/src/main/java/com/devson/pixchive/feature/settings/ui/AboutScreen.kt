@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 
 // Data Models
 
+@Immutable
 data class OpenSourceLibrary(
     val name: String,
     val author: String,

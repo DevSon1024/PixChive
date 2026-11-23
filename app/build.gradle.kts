@@ -133,6 +133,11 @@ android {
     ndkVersion = "27.0.12077973"
 }
 
+composeCompiler {
+    reportsDestination = layout.buildDirectory.dir("compose_compiler")
+    metricsDestination = layout.buildDirectory.dir("compose_compiler")
+}
+
 baselineProfile {
     // Generate the baseline profile during continuous integration
     saveInSrc = true 

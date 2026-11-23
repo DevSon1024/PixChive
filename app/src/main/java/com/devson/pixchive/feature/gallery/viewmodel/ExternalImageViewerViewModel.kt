@@ -8,6 +8,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
@@ -38,18 +40,26 @@ import java.io.File
 /**
  * Represents error types that can occur when processing or displaying external images.
  */
+@Immutable
 sealed interface ExternalImageError {
+    @Immutable
     object NoUriProvided : ExternalImageError
+    @Immutable
     data class PermissionDenied(val message: String = "Permission was not granted to access this image.") : ExternalImageError
+    @Immutable
     data class FileNotFound(val message: String = "The image file could not be found or has been moved/deleted.") : ExternalImageError
+    @Immutable
     data class NotAnImage(val detectedMimeType: String? = null) : ExternalImageError
+    @Immutable
     data class UnsupportedFormat(val mimeType: String, val reason: String) : ExternalImageError
+    @Immutable
     data class DecoderFailure(val message: String = "Failed to decode the image.") : ExternalImageError
 }
 
 /**
  * Resolved metadata for an external image item.
  */
+@Immutable
 data class ExternalImageItem(
     val id: String,
     val uri: Uri,
@@ -85,15 +95,20 @@ fun GalleryImage.toExternalImageItem(): ExternalImageItem {
 /**
  * UI State for the External Image Viewer.
  */
+@Stable
 sealed interface ExternalViewerUiState {
+    @Immutable
     object Idle : ExternalViewerUiState
+    @Immutable
     object Loading : ExternalViewerUiState
+    @Immutable
     data class Content(
         val session: ExternalImageSession,
         val initialIndex: Int = 0
     ) : ExternalViewerUiState {
         val items: List<ExternalImageItem> get() = session.items
     }
+    @Immutable
     data class GlobalError(
         val error: ExternalImageError,
         val rawUri: Uri? = null

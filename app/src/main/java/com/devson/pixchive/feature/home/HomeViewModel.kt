@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -131,7 +132,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun validateFolders() {
         val workManager = WorkManager.getInstance(getApplication())
-        val workRequest = OneTimeWorkRequestBuilder<FolderValidationWorker>().build()
+        // Defer folder validation briefly so it does not compete with cold-start UI rendering
+        val workRequest = OneTimeWorkRequestBuilder<FolderValidationWorker>()
+            .setInitialDelay(5, TimeUnit.SECONDS)
+            .build()
         workManager.enqueueUniqueWork(
             "validate_folders",
             androidx.work.ExistingWorkPolicy.KEEP,

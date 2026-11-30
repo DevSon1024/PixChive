@@ -143,10 +143,10 @@ class AllImagesViewModel(application: Application) : AndroidViewModel(applicatio
             }
             Pager(
                 config = PagingConfig(
-                    pageSize = 90,
-                    prefetchDistance = 60,
-                    enablePlaceholders = true,
-                    initialLoadSize = 90
+                    pageSize = 50,
+                    prefetchDistance = 20,
+                    enablePlaceholders = false,
+                    initialLoadSize = 60
                 ),
                 pagingSourceFactory = {
                     MediaStorePagingSource(repository, sortOrder = msOrder).also { pagingSource = it }

@@ -137,6 +137,7 @@ fun PhotosScreen(
 
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
+    val isSelectionModeActive by remember { derivedStateOf { selectedIds.isNotEmpty() } }
 
     BackHandler(enabled = selectedIds.isNotEmpty()) {
         viewModel.clearSelection()
@@ -243,14 +244,14 @@ fun PhotosScreen(
                             items(
                                 count = pagedGridItems.itemCount,
                                 key = { index ->
-                                    when (val item = pagedGridItems[index]) {
+                                    when (val item = pagedGridItems.peek(index)) {
                                         is GalleryUiModel.DateHeaderItem -> item.id
                                         is GalleryUiModel.MediaItem -> item.image.id
                                         else -> index
                                     }
                                 },
                                 contentType = { index ->
-                                    when (pagedGridItems[index]) {
+                                    when (pagedGridItems.peek(index)) {
                                         is GalleryUiModel.DateHeaderItem -> "header"
                                         is GalleryUiModel.MediaItem -> "gallery_image"
                                         else -> null
@@ -264,30 +265,28 @@ fun PhotosScreen(
                                     is GalleryUiModel.MediaItem -> {
                                         val image = item.image
                                         val isSelected = image.id in selectedIds
+                                        val onItemClick = remember(image.id, index) {
+                                            {
+                                                val snapshot = pagedGridItems.itemSnapshotList
+                                                var imageIndex = 0
+                                                val limit = index.coerceAtMost(snapshot.size)
+                                                for (i in 0 until limit) {
+                                                    if (snapshot[i] is GalleryUiModel.MediaItem) imageIndex++
+                                                }
+                                                onImageClick(imageIndex)
+                                            }
+                                        }
+                                        val onToggle = remember(image.id) {
+                                            { viewModel.toggleSelection(image) }
+                                        }
                                         GalleryImageListItem(
                                             image = image,
                                             isSelected = isSelected,
-                                            isSelectionModeActive = selectedIds.isNotEmpty(),
+                                            isSelectionModeActive = isSelectionModeActive,
                                             viewSettings = viewSettings,
-                                            onThumbnailClick = {
-                                                viewModel.toggleSelection(image)
-                                            },
-                                            onClick = {
-                                                if (selectedIds.isNotEmpty()) {
-                                                    viewModel.toggleSelection(image)
-                                                } else {
-                                                    val snapshot = pagedGridItems.itemSnapshotList
-                                                    var imageIndex = 0
-                                                    val limit = index.coerceAtMost(snapshot.size)
-                                                    for (i in 0 until limit) {
-                                                        if (snapshot[i] is GalleryUiModel.MediaItem) imageIndex++
-                                                    }
-                                                    onImageClick(imageIndex)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                viewModel.toggleSelection(image)
-                                            },
+                                            onThumbnailClick = onToggle,
+                                            onClick = onItemClick,
+                                            onLongClick = onToggle,
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }
@@ -360,18 +359,18 @@ fun PhotosScreen(
                             items(
                                 count = pagedGridItems.itemCount,
                                 key = { index ->
-                                    when (val item = pagedGridItems[index]) {
+                                    when (val item = pagedGridItems.peek(index)) {
                                         is GalleryUiModel.DateHeaderItem -> item.id
                                         is GalleryUiModel.MediaItem -> item.image.id
                                         else -> index
                                     }
                                 },
                                 span = { index ->
-                                    val item = pagedGridItems[index]
+                                    val item = pagedGridItems.peek(index)
                                     if (item is GalleryUiModel.DateHeaderItem) GridItemSpan(maxLineSpan) else GridItemSpan(1)
                                 },
                                 contentType = { index ->
-                                    when (pagedGridItems[index]) {
+                                    when (pagedGridItems.peek(index)) {
                                         is GalleryUiModel.DateHeaderItem -> "header"
                                         is GalleryUiModel.MediaItem -> "gallery_image"
                                         else -> null
@@ -385,30 +384,30 @@ fun PhotosScreen(
                                     is GalleryUiModel.MediaItem -> {
                                         val image = item.image
                                         val isSelected = image.id in selectedIds
+                                        val onItemClick = remember(image.id, index) {
+                                            {
+                                                val snapshot = pagedGridItems.itemSnapshotList
+                                                var imageIndex = 0
+                                                val limit = index.coerceAtMost(snapshot.size)
+                                                for (i in 0 until limit) {
+                                                    if (snapshot[i] is GalleryUiModel.MediaItem) imageIndex++
+                                                }
+                                                onImageClick(imageIndex)
+                                            }
+                                        }
+                                        val onToggle = remember(image.id) {
+                                            { viewModel.toggleSelection(image) }
+                                        }
                                         GalleryImageItem(
                                             image = image,
                                             isSelected = isSelected,
-                                            isSelectionModeActive = selectedIds.isNotEmpty(),
+                                            isSelectionModeActive = isSelectionModeActive,
                                             isListMode = false,
                                             columnCount = animatedColumns.coerceIn(2, 4),
                                             viewSettings = viewSettings,
                                             aspectRatio = galleryCoverAspectRatio,
-                                            onClick = {
-                                                if (selectedIds.isNotEmpty()) {
-                                                    viewModel.toggleSelection(image)
-                                                } else {
-                                                    val snapshot = pagedGridItems.itemSnapshotList
-                                                    var imageIndex = 0
-                                                    val limit = index.coerceAtMost(snapshot.size)
-                                                    for (i in 0 until limit) {
-                                                        if (snapshot[i] is GalleryUiModel.MediaItem) imageIndex++
-                                                    }
-                                                    onImageClick(imageIndex)
-                                                }
-                                            },
-                                            onLongClick = {
-                                                viewModel.toggleSelection(image)
-                                            },
+                                            onClick = onItemClick,
+                                            onLongClick = onToggle,
                                             modifier = Modifier
                                                 .animateItem()
                                                 .fillMaxWidth()

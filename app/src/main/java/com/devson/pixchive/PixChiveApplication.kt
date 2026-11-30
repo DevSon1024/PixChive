@@ -1,7 +1,6 @@
 package com.devson.pixchive
 
 import android.app.Application
-import android.graphics.Bitmap
 import android.os.Build
 import coil.Coil
 import coil.ImageLoader
@@ -15,18 +14,26 @@ import com.devson.pixchive.core.data.local.AppDatabase
 import com.devson.pixchive.core.utils.AppLogger
 import com.devson.pixchive.core.data.MediaStoreImageThumbnailFetcher
 import com.devson.pixchive.core.utils.ViewerPerformanceTracker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class PixChiveApplication : Application(), ImageLoaderFactory {
 
-    // Expose database instance
-    lateinit var database: AppDatabase
-        private set
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // Lazily initialize database to avoid blocking Application.onCreate() on the main thread
+    val database: AppDatabase by lazy { AppDatabase.getDatabase(this) }
 
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
         ViewerPerformanceTracker.init(this)
-        database = AppDatabase.getDatabase(this)
+        // Warm up Room database on a background thread so cold start stays non-blocking
+        appScope.launch {
+            database
+        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -63,18 +70,17 @@ class PixChiveApplication : Application(), ImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    // 35% of available app heap — keeps decoded bitmaps warm
-                    // without causing GC pressure or low-memory thrashing
-                    .maxSizePercent(0.35)
+                    // 25% of available app heap — keeps decoded thumbnails warm
+                    // without causing GC pressure or cold-start heap contention
+                    .maxSizePercent(0.25)
                     .strongReferencesEnabled(true)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    // 15% of free disk — large enough to keep tens of thousands
-                    // of thumbnails cached across app restarts.
-                    .maxSizePercent(0.15)
+                    // 200 MB disk cache for fast thumbnail reuse across restarts
+                    .maxSizeBytes(200L * 1024 * 1024)
                     .build()
             }
             .memoryCachePolicy(CachePolicy.ENABLED)
@@ -82,6 +88,7 @@ class PixChiveApplication : Application(), ImageLoaderFactory {
             .networkCachePolicy(CachePolicy.ENABLED)
             .respectCacheHeaders(false)
             .crossfade(false)
+            .allowRgb565(true)
             .allowHardware(true)
             .build()
     }

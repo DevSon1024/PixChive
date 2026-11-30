@@ -85,8 +85,11 @@ class MediaStoreImageThumbnailFetcher(
                 return false
             }
             // Skip GIF files so Coil's GifDecoder/ImageDecoderDecoder decodes and animates them properly
+            if (data.path?.endsWith(".gif", ignoreCase = true) == true) {
+                return false
+            }
             val type = try { options.context.contentResolver.getType(data) } catch (_: Exception) { null }
-            if (type.equals("image/gif", ignoreCase = true) || data.path?.endsWith(".gif", ignoreCase = true) == true) {
+            if (type.equals("image/gif", ignoreCase = true)) {
                 return false
             }
             return true

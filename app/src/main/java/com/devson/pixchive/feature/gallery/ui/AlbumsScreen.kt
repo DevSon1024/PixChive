@@ -118,6 +118,7 @@ fun AlbumsScreen(
 
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
+    val isSelectionModeActive by remember { derivedStateOf { selectedFolderIds.isNotEmpty() } }
 
     val isListMode = isGalleryListMode || layoutMode == "list"
 
@@ -297,22 +298,22 @@ fun AlbumsScreen(
                                         contentType = { "gallery_folder_list" }
                                     ) { folder ->
                                         val isSelected = folder.bucketId in selectedFolderIds
+                                        val onToggle = remember(folder.bucketId) {
+                                            { viewModel.toggleSelection(folder.bucketId) }
+                                        }
+                                        val onOpen = remember(folder.bucketId) {
+                                            { onFolderClick(folder.bucketId) }
+                                        }
                                         GalleryFolderListItem(
                                             folder = folder,
                                             isSelected = isSelected,
-                                            isSelectionModeActive = selectedFolderIds.isNotEmpty(),
+                                            isSelectionModeActive = isSelectionModeActive,
                                             viewSettings = viewSettings,
                                             showThumbnail = showFolderThumbnail,
                                             modifier = Modifier.fillMaxWidth(),
-                                            onClick = {
-                                                if (selectedFolderIds.isNotEmpty()) {
-                                                    viewModel.toggleSelection(folder.bucketId)
-                                                } else {
-                                                    onFolderClick(folder.bucketId)
-                                                }
-                                            },
-                                            onThumbnailClick = { viewModel.toggleSelection(folder.bucketId) },
-                                            onLongPress = { viewModel.toggleSelection(folder.bucketId) }
+                                            onClick = onOpen,
+                                            onThumbnailClick = onToggle,
+                                            onLongPress = onToggle
                                         )
                                     }
                                 }
@@ -386,25 +387,25 @@ fun AlbumsScreen(
                                         contentType = { "gallery_folder_grid" }
                                     ) { folder ->
                                         val isSelected = folder.bucketId in selectedFolderIds
+                                        val onToggle = remember(folder.bucketId) {
+                                            { viewModel.toggleSelection(folder.bucketId) }
+                                        }
+                                        val onOpen = remember(folder.bucketId) {
+                                            { onFolderClick(folder.bucketId) }
+                                        }
                                         GalleryFolderItem(
                                             folder = folder,
                                             isSelected = isSelected,
-                                            isSelectionModeActive = selectedFolderIds.isNotEmpty(),
+                                            isSelectionModeActive = isSelectionModeActive,
                                             isListMode = false,
                                             gridColumns = animatedColumns.coerceIn(2, 4),
                                             viewSettings = viewSettings,
                                             showThumbnail = showFolderThumbnail,
                                             aspectRatio = galleryAlbumAspectRatio,
                                             modifier = Modifier.fillMaxWidth(),
-                                            onClick = {
-                                                if (selectedFolderIds.isNotEmpty()) {
-                                                    viewModel.toggleSelection(folder.bucketId)
-                                                } else {
-                                                    onFolderClick(folder.bucketId)
-                                                }
-                                            },
-                                            onThumbnailClick = { viewModel.toggleSelection(folder.bucketId) },
-                                            onLongPress = { viewModel.toggleSelection(folder.bucketId) }
+                                            onClick = onOpen,
+                                            onThumbnailClick = onToggle,
+                                            onLongPress = onToggle
                                         )
                                     }
                                 }

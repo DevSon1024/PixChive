@@ -182,20 +182,21 @@ fun GalleryImageListItem(
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
 
-    val imageRequest = remember(image.id) {
+    val imageRequest = remember(image.uri) {
         ImageRequest.Builder(context)
             .data(image.uri)
             .size(240)
             .crossfade(true)
+            .allowRgb565(true)
             .allowHardware(true)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .build()
     }
 
-    val fileName = image.realPath.substringAfterLast('/')
-    val baseName = fileName.substringBeforeLast('.', fileName)
-    val extension = fileName.substringAfterLast('.', "").uppercase()
+    val fileName = remember(image.realPath) { image.realPath.substringAfterLast('/') }
+    val baseName = remember(fileName) { fileName.substringBeforeLast('.', fileName) }
+    val extension = remember(fileName) { fileName.substringAfterLast('.', "").uppercase() }
 
     val bgColor by animateColorAsState(
         targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
@@ -208,8 +209,8 @@ fun GalleryImageListItem(
         label = "itemBorder"
     )
 
-    val handleToggle = {
-        onThumbnailClick?.invoke() ?: onLongClick()
+    val handleToggle = remember(onThumbnailClick, onLongClick) {
+        { onThumbnailClick?.invoke() ?: onLongClick() }
     }
 
     Surface(
@@ -382,25 +383,26 @@ fun GalleryImageItem(
     val isDense = columnCount >= 3
 
     val fetchSize = when {
-        columnCount <= 2 -> 400
+        columnCount <= 2 -> 300
         columnCount <= 4 -> 256
         else -> 160
     }
 
-    val imageRequest = remember(image.id) {
+    val imageRequest = remember(image.uri, fetchSize) {
         ImageRequest.Builder(context)
             .data(image.uri)
             .size(fetchSize)
             .crossfade(false)
+            .allowRgb565(true)
             .allowHardware(true)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .build()
     }
 
-    val fileName = image.realPath.substringAfterLast('/')
-    val baseName = fileName.substringBeforeLast('.', fileName)
-    val extension = fileName.substringAfterLast('.', "").uppercase()
+    val fileName = remember(image.realPath) { image.realPath.substringAfterLast('/') }
+    val baseName = remember(fileName) { fileName.substringBeforeLast('.', fileName) }
+    val extension = remember(fileName) { fileName.substringAfterLast('.', "").uppercase() }
 
     val bgColor by animateColorAsState(
         targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -413,8 +415,8 @@ fun GalleryImageItem(
         label = "itemBorder"
     )
 
-    val handleToggle = {
-        onThumbnailClick?.invoke() ?: onLongClick()
+    val handleToggle = remember(onThumbnailClick, onLongClick) {
+        { onThumbnailClick?.invoke() ?: onLongClick() }
     }
 
     val gridShape = RoundedCornerShape(if (isDense) 10.dp else 16.dp)

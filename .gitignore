@@ -18,5 +18,5 @@ update_details.md
 *.jks
 *.keystore
 /*.log
-/*.txt
+*.txt
 /.kotlin

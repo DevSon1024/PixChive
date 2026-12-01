@@ -51,6 +51,8 @@ class PreferencesManager(private val context: Context) {
         private val DYNAMIC_COLOR_KEY = booleanPreferencesKey("dynamic_color")
         private val SELECTED_PALETTE_KEY = stringPreferencesKey("selected_palette")
         private val NAV_BAR_TRANSPARENT_KEY = booleanPreferencesKey("nav_bar_transparent")
+        private val LIQUID_GLASS_ENABLED_KEY = booleanPreferencesKey("liquid_glass_enabled")
+        private val LIVE_TAB_SWITCH_ON_SCRUB_KEY = booleanPreferencesKey("live_tab_switch_on_scrub")
 
         // Reader Settings
         private val READER_SCROLL_MODE_KEY = stringPreferencesKey("reader_scroll_mode")  // "pager" | "webtoon"
@@ -497,6 +499,26 @@ class PreferencesManager(private val context: Context) {
     suspend fun setShowProgressBars(show: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[SHOW_PROGRESS_BARS_KEY] = show
+        }
+    }
+
+    val liquidGlassEnabledFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[LIQUID_GLASS_ENABLED_KEY] ?: true
+    }.distinctUntilChanged()
+
+    suspend fun setLiquidGlassEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[LIQUID_GLASS_ENABLED_KEY] = enabled
+        }
+    }
+
+    val liveTabSwitchOnScrubFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[LIVE_TAB_SWITCH_ON_SCRUB_KEY] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun setLiveTabSwitchOnScrub(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[LIVE_TAB_SWITCH_ON_SCRUB_KEY] = enabled
         }
     }
 }

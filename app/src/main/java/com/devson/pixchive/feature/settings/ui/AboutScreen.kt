@@ -42,7 +42,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
-import com.devson.pixchive.core.designsystem.component.AnimatedPixchiveLogo
+import com.devson.pixchive.core.designsystem.component.PixchiveLogo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 
 // Data Models
 
+@Immutable
 data class OpenSourceLibrary(
     val name: String,
     val author: String,
@@ -408,11 +409,10 @@ private fun AppHeroCard(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Animated PixChive Logo
-            AnimatedPixchiveLogo(
+            // PixChive Logo
+            PixchiveLogo(
                 modifier = Modifier.size(104.dp),
-                color = MaterialTheme.colorScheme.primary,
-                maskColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                color = MaterialTheme.colorScheme.primary
             )
 
             Spacer(Modifier.height(16.dp))

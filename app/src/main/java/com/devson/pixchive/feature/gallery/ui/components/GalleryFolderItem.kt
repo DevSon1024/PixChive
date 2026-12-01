@@ -52,12 +52,12 @@ private fun FolderThumbnail(
         contentAlignment = Alignment.Center
     ) {
         if (showThumbnail) {
-            val request = remember(folder.bucketId, thumbnailSizePx) {
+            val request = remember(folder.thumbnailUri, thumbnailSizePx) {
                 ImageRequest.Builder(context)
                     .data(folder.thumbnailUri)
                     .size(thumbnailSizePx)
                     .crossfade(true)
-                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+                    .allowRgb565(true)
                     .allowHardware(true)
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .diskCachePolicy(CachePolicy.ENABLED)
@@ -176,8 +176,8 @@ fun GalleryFolderListItem(
         label = "folderBorder"
     )
 
-    val handleToggle = {
-        onThumbnailClick?.invoke() ?: onLongPress()
+    val handleToggle = remember(onThumbnailClick, onLongPress) {
+        { onThumbnailClick?.invoke() ?: onLongPress() }
     }
 
     Surface(
@@ -316,8 +316,8 @@ fun GalleryFolderItem(
         label = "folderBorder"
     )
 
-    val handleToggle = {
-        onThumbnailClick?.invoke() ?: onLongPress()
+    val handleToggle = remember(onThumbnailClick, onLongPress) {
+        { onThumbnailClick?.invoke() ?: onLongPress() }
     }
 
     val clickMod = Modifier.galleryItemClick(

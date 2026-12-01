@@ -1,9 +1,11 @@
 package com.devson.pixchive.core.data.local
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+@Immutable
 @Entity(
     tableName = "images",
     indices = [

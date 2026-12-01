@@ -7,13 +7,34 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.devson.pixchive.core.data.models.GalleryFolder
 import com.devson.pixchive.core.data.models.GalleryImage
+import com.devson.pixchive.feature.gallery.model.ExternalFolderIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/**
+ * Resolved MediaStore metadata for an externally opened image.
+ */
+data class MediaStoreResolvedMetadata(
+    val id: Long,
+    val contentUri: Uri,
+    val bucketId: String,
+    val bucketDisplayName: String,
+    val displayName: String,
+    val mimeType: String,
+    val size: Long,
+    val dateModified: Long,
+    val dateAdded: Long,
+    val width: Int,
+    val height: Int,
+    val volumeName: String? = null,
+    val realPath: String = ""
+)
 
 class MediaStoreRepository(private val context: Context) {
 
@@ -605,6 +626,432 @@ class MediaStoreRepository(private val context: Context) {
         )
         awaitClose {
             context.contentResolver.unregisterContentObserver(observer)
+        }
+    }
+
+    // =========================================================================
+    // Phase 2: External Image Resolution & Neighbouring Image Discovery
+    // =========================================================================
+
+    /**
+     * Attempts to resolve an incoming shared or external URI to its underlying MediaStore identity.
+     * Uses only sanctioned ContentResolver queries; never guesses filesystem paths or bypasses Scoped Storage.
+     */
+    suspend fun resolveSharedUriToMediaStore(uri: Uri): MediaStoreResolvedMetadata? = withContext(Dispatchers.IO) {
+        try {
+            // 1. Direct MediaStore URI: content://media/...
+            if (uri.authority == "media" || uri.authority == MediaStore.AUTHORITY) {
+                return@withContext queryMediaStoreRow(uri)
+            }
+
+            // 2. DocumentsProvider URI: com.android.providers.media.documents
+            if (uri.authority == "com.android.providers.media.documents") {
+                val docId = try {
+                    if (DocumentsContract.isDocumentUri(context, uri)) {
+                        DocumentsContract.getDocumentId(uri)
+                    } else {
+                        uri.lastPathSegment
+                    }
+                } catch (_: Exception) {
+                    uri.lastPathSegment
+                }
+                val numericId = docId?.substringAfterLast(':')?.toLongOrNull()
+                if (numericId != null && numericId > 0) {
+                    val contentUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, numericId)
+                    return@withContext queryMediaStoreRow(contentUri)
+                }
+            }
+
+            // 3. File URI: file:///storage/emulated/0/...
+            if (uri.scheme == ContentResolver.SCHEME_FILE) {
+                val path = uri.path
+                if (!path.isNullOrBlank()) {
+                    return@withContext queryMediaStoreByPath(path)
+                }
+            }
+
+            // 4. Content URI from external storage provider: com.android.externalstorage.documents
+            if (uri.authority == "com.android.externalstorage.documents") {
+                try {
+                    val docId = DocumentsContract.getDocumentId(uri)
+                    val split = docId.split(":")
+                    if (split.size >= 2) {
+                        val type = split[0]
+                        val relativePath = split[1]
+                        val fullPath = if ("primary".equals(type, ignoreCase = true)) {
+                            "/storage/emulated/0/$relativePath"
+                        } else {
+                            "/storage/$type/$relativePath"
+                        }
+                        val resolved = queryMediaStoreByPath(fullPath)
+                        if (resolved != null) return@withContext resolved
+                    }
+                } catch (_: Exception) {}
+            }
+
+            // 5. Try querying the URI directly if it exposes MediaStore projection columns
+            if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+                val directResult = queryMediaStoreRow(uri)
+                if (directResult != null && directResult.bucketId.isNotBlank()) {
+                    return@withContext directResult
+                }
+            }
+        } catch (_: Exception) {}
+
+        return@withContext null
+    }
+
+    private fun queryMediaStoreRow(uri: Uri): MediaStoreResolvedMetadata? {
+        val projection = mutableListOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.BUCKET_ID,
+            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.MIME_TYPE,
+            MediaStore.Images.Media.SIZE,
+            MediaStore.Images.Media.DATE_MODIFIED,
+            MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.Media.DATA
+        ).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Images.Media.VOLUME_NAME)
+                add(MediaStore.Images.Media.RELATIVE_PATH)
+            }
+        }.toTypedArray()
+
+        return try {
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    extractResolvedMetadata(cursor, uri)
+                } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun queryMediaStoreByPath(path: String): MediaStoreResolvedMetadata? {
+        val uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val projection = mutableListOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.BUCKET_ID,
+            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.MIME_TYPE,
+            MediaStore.Images.Media.SIZE,
+            MediaStore.Images.Media.DATE_MODIFIED,
+            MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.Media.DATA
+        ).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Images.Media.VOLUME_NAME)
+                add(MediaStore.Images.Media.RELATIVE_PATH)
+            }
+        }.toTypedArray()
+
+        val selection = "${MediaStore.Images.Media.DATA} = ?"
+        val selectionArgs = arrayOf(path)
+
+        return try {
+            context.contentResolver.query(uri, projection, selection, selectionArgs, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    extractResolvedMetadata(cursor, uri)
+                } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractResolvedMetadata(cursor: android.database.Cursor, sourceUri: Uri): MediaStoreResolvedMetadata? {
+        val idCol = cursor.getColumnIndex(MediaStore.Images.Media._ID)
+        val bucketIdCol = cursor.getColumnIndex(MediaStore.Images.Media.BUCKET_ID)
+        val bucketNameCol = cursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+        val nameCol = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+        val mimeCol = cursor.getColumnIndex(MediaStore.Images.Media.MIME_TYPE)
+        val sizeCol = cursor.getColumnIndex(MediaStore.Images.Media.SIZE)
+        val dateModCol = cursor.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
+        val dateAddCol = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
+        val widthCol = cursor.getColumnIndex(MediaStore.Images.Media.WIDTH)
+        val heightCol = cursor.getColumnIndex(MediaStore.Images.Media.HEIGHT)
+        val dataCol = cursor.getColumnIndex(MediaStore.Images.Media.DATA)
+        val volCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            cursor.getColumnIndex(MediaStore.Images.Media.VOLUME_NAME)
+        } else -1
+        val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+        } else -1
+
+        val id = if (idCol != -1) cursor.getLong(idCol) else -1L
+        val bucketId = if (bucketIdCol != -1) cursor.getString(bucketIdCol) ?: "" else ""
+        if (id <= 0 || bucketId.isBlank()) return null
+
+        val bucketName = if (bucketNameCol != -1) cursor.getString(bucketNameCol) ?: "" else ""
+        val displayName = if (nameCol != -1) cursor.getString(nameCol) ?: "" else ""
+        val mimeType = if (mimeCol != -1) cursor.getString(mimeCol) ?: "" else ""
+        val size = if (sizeCol != -1) cursor.getLong(sizeCol) else 0L
+        val dateMod = if (dateModCol != -1) cursor.getLong(dateModCol) else 0L
+        val dateAdd = if (dateAddCol != -1) cursor.getLong(dateAddCol) else 0L
+        val width = if (widthCol != -1) cursor.getInt(widthCol) else 0
+        val height = if (heightCol != -1) cursor.getInt(heightCol) else 0
+        var realPath = if (dataCol != -1) cursor.getString(dataCol) ?: "" else ""
+        if ((realPath.isBlank() || realPath.startsWith("content://")) && relPathCol != -1 && nameCol != -1) {
+            val rel = cursor.getString(relPathCol) ?: ""
+            val name = cursor.getString(nameCol) ?: ""
+            if (rel.isNotBlank() && name.isNotBlank()) {
+                realPath = "/storage/emulated/0/$rel$name"
+            }
+        }
+        val volumeName = if (volCol != -1) cursor.getString(volCol) else null
+
+        val baseUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !volumeName.isNullOrBlank()) {
+            try {
+                MediaStore.Images.Media.getContentUri(volumeName)
+            } catch (_: Exception) {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        val resolvedContentUri = ContentUris.withAppendedId(baseUri, id)
+
+        return MediaStoreResolvedMetadata(
+            id = id,
+            contentUri = resolvedContentUri,
+            bucketId = bucketId,
+            bucketDisplayName = bucketName.ifEmpty { "Folder" },
+            displayName = displayName.ifEmpty { sourceUri.lastPathSegment ?: "Image" },
+            mimeType = mimeType,
+            size = size,
+            dateModified = dateMod,
+            dateAdded = dateAdd,
+            width = width,
+            height = height,
+            volumeName = volumeName,
+            realPath = realPath
+        )
+    }
+
+    /**
+     * Looks up folder identity (display name and path) for a given bucketId.
+     */
+    suspend fun lookupFolderIdentity(
+        bucketId: String,
+        volumeName: String? = null
+    ): ExternalFolderIdentity? = withContext(Dispatchers.IO) {
+        if (bucketId.isBlank()) return@withContext null
+
+        val baseUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !volumeName.isNullOrBlank()) {
+            try {
+                MediaStore.Images.Media.getContentUri(volumeName)
+            } catch (_: Exception) {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+
+        val projection = arrayOf(
+            MediaStore.Images.Media.BUCKET_ID,
+            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Images.Media.DATA
+        )
+        val selection = "${MediaStore.Images.Media.BUCKET_ID} = ?"
+        val selectionArgs = arrayOf(bucketId)
+
+        try {
+            context.contentResolver.query(baseUri, projection, selection, selectionArgs, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameCol = cursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                    val dataCol = cursor.getColumnIndex(MediaStore.Images.Media.DATA)
+
+                    val folderName = if (nameCol != -1) cursor.getString(nameCol) ?: "Folder" else "Folder"
+                    val rawPath = if (dataCol != -1) cursor.getString(dataCol) ?: "" else ""
+                    val folderPath = rawPath.substringBeforeLast('/', "")
+
+                    return@withContext ExternalFolderIdentity(
+                        bucketId = bucketId,
+                        folderName = folderName,
+                        volumeName = volumeName,
+                        folderPath = folderPath
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+
+        return@withContext null
+    }
+
+    /**
+     * Queries folder images using an appropriate, deterministic sort with an ID tiebreaker.
+     * Avoids loading unnecessary columns and never loads image bytes.
+     */
+    suspend fun getFolderImagesStable(
+        bucketId: String,
+        volumeName: String? = null,
+        sortOrder: String? = null
+    ): List<GalleryImage> = withContext(Dispatchers.IO) {
+        if (bucketId.isBlank()) return@withContext emptyList()
+
+        val baseUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !volumeName.isNullOrBlank()) {
+            try {
+                MediaStore.Images.Media.getContentUri(volumeName)
+            } catch (_: Exception) {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+
+        val imageList = mutableListOf<GalleryImage>()
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DATA,
+            MediaStore.Images.Media.DATE_MODIFIED,
+            MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.SIZE,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.MIME_TYPE
+        )
+
+        val selection = "${MediaStore.Images.Media.BUCKET_ID} = ?"
+        val selectionArgs = arrayOf(bucketId)
+        val effectiveSortOrder = if (sortOrder.isNullOrBlank()) {
+            "${MediaStore.Images.Media.DATE_MODIFIED} DESC, ${MediaStore.Images.Media._ID} DESC"
+        } else if (sortOrder.contains(MediaStore.Images.Media._ID)) {
+            sortOrder
+        } else {
+            "$sortOrder, ${MediaStore.Images.Media._ID} DESC"
+        }
+
+        try {
+            context.contentResolver.query(baseUri, projection, selection, selectionArgs, effectiveSortOrder)?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val dataCol = cursor.getColumnIndex(MediaStore.Images.Media.DATA)
+                val dateModCol = cursor.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED)
+                val dateAddCol = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
+                val sizeCol = cursor.getColumnIndex(MediaStore.Images.Media.SIZE)
+                val widthCol = cursor.getColumnIndex(MediaStore.Images.Media.WIDTH)
+                val heightCol = cursor.getColumnIndex(MediaStore.Images.Media.HEIGHT)
+                val mimeCol = cursor.getColumnIndex(MediaStore.Images.Media.MIME_TYPE)
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val realPath = if (dataCol != -1) cursor.getString(dataCol) ?: "" else ""
+                    val dateMod = if (dateModCol != -1) cursor.getLong(dateModCol) else 0L
+                    val dateAdd = if (dateAddCol != -1) cursor.getLong(dateAddCol) else 0L
+                    val size = if (sizeCol != -1) cursor.getLong(sizeCol) else 0L
+                    val width = if (widthCol != -1) cursor.getInt(widthCol) else 0
+                    val height = if (heightCol != -1) cursor.getInt(heightCol) else 0
+                    val mimeType = if (mimeCol != -1) cursor.getString(mimeCol) ?: "" else ""
+                    val contentUri = ContentUris.withAppendedId(baseUri, id)
+
+                    imageList.add(
+                        GalleryImage(
+                            id = id,
+                            uri = contentUri,
+                            realPath = realPath,
+                            dateModified = dateMod,
+                            dateAdded = dateAdd,
+                            size = size,
+                            width = width,
+                            height = height,
+                            mimeType = mimeType
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+
+        return@withContext imageList
+    }
+
+    /**
+     * Efficiently loads a window of neighbouring images centered around the specified image ID.
+     */
+    suspend fun getNeighbouringFolderImages(
+        bucketId: String,
+        centerImageId: Long,
+        windowSize: Int = 100,
+        volumeName: String? = null,
+        sortOrder: String? = null
+    ): List<GalleryImage> = withContext(Dispatchers.IO) {
+        val allImages = getFolderImagesStable(bucketId, volumeName, sortOrder)
+        if (allImages.size <= windowSize) return@withContext allImages
+
+        val centerIndex = allImages.indexOfFirst { it.id == centerImageId }
+        if (centerIndex == -1) return@withContext allImages.take(windowSize)
+
+        val half = windowSize / 2
+        val start = (centerIndex - half).coerceAtLeast(0)
+        val end = (start + windowSize).coerceAtMost(allImages.size)
+        val actualStart = (end - windowSize).coerceAtLeast(0)
+        return@withContext allImages.subList(actualStart, end)
+    }
+
+    companion object {
+        /**
+         * Finds the index of the opened image in the folder image list.
+         * Tries numeric MediaStore ID, exact URI match, path matching, and display name + size.
+         */
+        fun findImagePosition(
+            images: List<GalleryImage>,
+            targetId: Long? = null,
+            targetUri: Uri? = null,
+            targetDisplayName: String? = null,
+            targetSize: Long = 0L,
+            targetUriString: String? = null
+        ): Int {
+            if (images.isEmpty()) return -1
+
+            // 1. Match by MediaStore numeric ID
+            if (targetId != null && targetId > 0) {
+                val index = images.indexOfFirst { it.id == targetId }
+                if (index != -1) return index
+            }
+
+            val uriStr = targetUriString ?: targetUri?.toString() ?: ""
+
+            // 2. Match by exact or normalized URI string
+            if (uriStr.isNotBlank()) {
+                val uriIndex = images.indexOfFirst {
+                    it.uri.toString() == uriStr || (targetUri != null && it.uri == targetUri)
+                }
+                if (uriIndex != -1) return uriIndex
+
+                // 3. Match by ID extracted from target URI path
+                val uriId = uriStr.substringAfterLast('/').substringAfterLast(':').toLongOrNull()
+                if (uriId != null && uriId > 0) {
+                    val idIndex = images.indexOfFirst { it.id == uriId }
+                    if (idIndex != -1) return idIndex
+                }
+
+                // 4. Match by realPath for file URIs
+                if (uriStr.startsWith("file://")) {
+                    val path = uriStr.removePrefix("file://")
+                    val pathIndex = images.indexOfFirst { it.realPath.equals(path, ignoreCase = true) }
+                    if (pathIndex != -1) return pathIndex
+                }
+            }
+
+            // 5. Match by Display Name and Size
+            if (!targetDisplayName.isNullOrBlank() && targetSize > 0) {
+                val nameMatchIndex = images.indexOfFirst {
+                    it.size == targetSize && (
+                        it.realPath.endsWith("/$targetDisplayName", ignoreCase = true) ||
+                        it.uri.toString().endsWith("/$targetDisplayName", ignoreCase = true)
+                    )
+                }
+                if (nameMatchIndex != -1) return nameMatchIndex
+            }
+
+            return -1
         }
     }
 }

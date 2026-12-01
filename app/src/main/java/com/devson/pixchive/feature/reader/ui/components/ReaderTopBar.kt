@@ -33,6 +33,7 @@ fun ReaderTopBar(
     isFavorite: Boolean = false,
     readerScrollMode: String = "pager",
     mangaMode: Boolean = false,
+    isLandscape: Boolean = false,
     onNavigateBack: () -> Unit,
     onMoreMenuToggle: (Boolean) -> Unit = {},
     onToggleFavorite: () -> Unit = {},
@@ -76,7 +77,15 @@ fun ReaderTopBar(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding(),
+            .then(
+                if (isLandscape) {
+                    Modifier
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .padding(top = 0.dp)
+                } else {
+                    Modifier.statusBarsPadding()
+                }
+            ),
         color = Color.Transparent
     ) {
         Column(
@@ -86,7 +95,10 @@ fun ReaderTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(
+                        horizontal = if (isLandscape) 12.dp else 8.dp,
+                        vertical = if (isLandscape) 2.dp else 8.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Back button

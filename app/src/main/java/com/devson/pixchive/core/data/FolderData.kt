@@ -37,6 +37,13 @@ data class FolderCover(
 )
 
 @Immutable
+data class FolderStats(
+    val folderId: String,
+    val imageCount: Int,
+    val chapterCount: Int
+)
+
+@Immutable
 data class Chapter(
     val name: String,
     val path: String,
@@ -66,4 +73,4 @@ data class FolderMetadata(
     val lastReadProgress: Float = 0f,
     val lastReadPage: Int = 0,
     val lastReadChapterPath: String? = null
-)
+)

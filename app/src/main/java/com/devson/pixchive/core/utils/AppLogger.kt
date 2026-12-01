@@ -11,10 +11,8 @@ object AppLogger {
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
 
     fun init(context: Context) {
-        logFile = File(context.filesDir, "app_logs.txt")
-        if (logFile?.exists() == false) {
-            logFile?.createNewFile()
-        }
+        // Defer file existence/creation off the main thread; writeLog() creates parent/file lazily if needed
+        logFile = File(context.applicationContext.filesDir, "app_logs.txt")
 
         // Intercept global crashes and save them
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()

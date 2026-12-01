@@ -38,13 +38,51 @@ My main focus is on creating a clean, fast experience that works completely offl
 
 ## Features
 
-- Browse your images organized by folders.
-- Dedicated reading mode optimized for comics and manga.
-- Support for reading local files directly from your device storage.
-- A fast, mobile-first interface built with Jetpack Compose.
-- Smooth swipe navigation between pages.
-- Webtoon-style vertical scrolling mode alongside standard pagination.
-- Reading directions tailored for Manga (Right-To-Left).
+- **Native Image Viewer:** Edge-to-edge full-screen viewer with gestures, ZoomImage pinch/double-tap, and gesture isolation against accidental page switches.
+- **External Image Sessions:** Direct integration with Android system intents (`ACTION_VIEW`, `ACTION_SEND`, `ACTION_SEND_MULTIPLE`) from File Managers and social apps.
+- **Parent Folder Discovery:** Automatically discovers neighbouring images in the same folder using MediaStore without altering your viewing position.
+- **Thumbnail Strip:** Smooth horizontal filmstrip with 128px cached thumbnails and auto-centering for rapid browsing.
+- **Image Metadata & Actions:** Detailed file dialog (dimensions, size, MIME type, path), Favorites, Share, Edit, and Scoped Storage deletion/recycle bin.
+- **Ambient Background Blur:** Dynamic real-time blurred backdrop matching the current image colors.
+- **Comic & Manga Reader:** Dedicated reading mode with Webtoon-style vertical scrolling and Right-To-Left (RTL) manga pagination.
+- **Offline & Private:** Operates 100% locally with zero internet access, tracking, or telemetry.
+
+## Native Image Viewer & External Integration
+
+PixChive serves as a high-performance default image viewer for Android 8.0 through Android 16+:
+
+- **Opening from External Apps:** Resolves `image/*` MIME types and `content://` / `file://` URIs delivered by file managers (Google Files, Samsung My Files), messaging apps (WhatsApp, Telegram), and cloud providers.
+- **Multi-Image Selection:** When receiving multiple images via `ACTION_SEND_MULTIPLE`, images are displayed in the sender's exact order, deduplicated, without polluting the session with unrelated images.
+- **Neighbouring Image Discovery:** For single-image launches, PixChive renders the target image instantly and asynchronously queries MediaStore to populate previous and next images from the same folder.
+- **SingleTop & Process Death Restoration:** Preserves active page state across configuration changes (rotation, folding) and restores the exact image index after Android OS process death via `SavedStateHandle`.
+- **Display-Bounded Performance:** Uses display-sized downsampling (`Precision.INEXACT`, `allowHardware = true`), adjacent bounded preloading (1 forward, 1 backward), and a 35% memory cache with `onTrimMemory` hooks to prevent memory pressure on 48MP+ camera captures.
+
+## Supported Image Formats & Capabilities
+
+| Format | Extension | Category | Support Status & Capabilities |
+|---|---|---|---|
+| **JPEG / JPG** | `.jpg`, `.jpeg` | Static | Full hardware-accelerated decode & EXIF orientation support |
+| **PNG** | `.png` | Static | Full decode with dark-mode transparency checkerboard |
+| **WebP** | `.webp` | Static & Animated | Lossless, lossy, and animated WebP decoding |
+| **GIF** | `.gif` | Animated | Hardware-accelerated animated playback |
+| **BMP / WBMP** | `.bmp`, `.wbmp` | Static | Full static bitmap decode |
+| **ICO** | `.ico` | Static | App and web icon decode with transparency support |
+| **HEIC / HEIF** | `.heic`, `.heif` | Platform-Dependent | Supported on Android 9.0+ (API 28+) via platform decoders |
+| **AVIF** | `.avif` | Platform-Dependent | Supported on Android 12.0+ (API 31+) via platform decoders |
+| **TIFF / TIF** | `.tif`, `.tiff` | Unsupported | Unsupported (provides "Open with Another App" action) |
+| **JPEG XL** | `.jxl` | Unsupported | Unsupported (provides "Open with Another App" action) |
+| **SVG** | `.svg` | Unsupported | Vector graphic format (handled via third-party viewer fallback) |
+
+*Mismatched and extensionless files are automatically sniffed via magic byte inspection before falling back to system MIME types.*
+
+## Permissions & Privacy Details
+
+PixChive is designed with a privacy-first approach:
+
+- **Zero Tracking:** No network requests, analytics, ads, or crash-reporting telemetry.
+- **Scoped Storage Compliance:** Viewing external images operates strictly through transient URI grants (`Intent.FLAG_GRANT_READ_URI_PERMISSION`) without requiring any storage permissions.
+- **Folder Discovery Permissions:** Scanning folder neighbours uses standard Android permissions: `READ_MEDIA_IMAGES` on Android 13+ (API 33+) or `READ_EXTERNAL_STORAGE` on Android 8–12. If not granted, the single opened image remains fully viewable.
+- **No Broad Storage Requirement:** `MANAGE_EXTERNAL_STORAGE` is strictly optional for deep comic directory archive scanning and is **never required or prompted** for native image viewing.
 
 ## Tech Stack
 

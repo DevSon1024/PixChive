@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,6 +36,7 @@ import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.*
 
+@Immutable
 data class ImageMetadata(
     val name: String,
     val size: String,
@@ -50,6 +52,7 @@ data class ImageMetadata(
     val software: String?
 )
 
+@Immutable
 data class CameraMetadata(
     val make: String?,
     val model: String?,

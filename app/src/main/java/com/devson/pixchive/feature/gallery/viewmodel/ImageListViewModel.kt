@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.devson.pixchive.core.data.FolderCache
 import com.devson.pixchive.core.data.MediaStoreRepository
 import com.devson.pixchive.core.data.models.GalleryFolder
 import com.devson.pixchive.core.data.PreferencesManager
@@ -37,6 +38,7 @@ sealed class GalleryState {
 class ImageListViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = MediaStoreRepository(application)
+    private val folderCache = FolderCache(application)
 
     private val _rawState = MutableStateFlow<GalleryState>(GalleryState.Loading)
     private val _selectedIds = MutableStateFlow<Set<String>>(emptySet())
@@ -191,13 +193,22 @@ class ImageListViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun loadGalleryFolders() {
-        viewModelScope.launch {
-            _rawState.value = GalleryState.Loading
+        viewModelScope.launch(Dispatchers.IO) {
+            // Serve cached folders immediately on cold start while refreshing MediaStore in background
+            if (_rawState.value is GalleryState.Loading) {
+                val cached = folderCache.getCachedGalleryFolders()
+                if (!cached.isNullOrEmpty()) {
+                    _rawState.value = GalleryState.Success(cached)
+                }
+            }
             try {
                 val folders = repository.getFolders()
                 _rawState.value = GalleryState.Success(folders)
+                folderCache.saveGalleryFolders(folders)
             } catch (e: Exception) {
-                _rawState.value = GalleryState.Error(e.message ?: "Failed to load device gallery")
+                if (_rawState.value !is GalleryState.Success) {
+                    _rawState.value = GalleryState.Error(e.message ?: "Failed to load device gallery")
+                }
             }
         }
     }

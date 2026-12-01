@@ -29,7 +29,7 @@ import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import com.devson.pixchive.core.data.PreferencesManager
-import com.devson.pixchive.core.designsystem.component.AnimatedPixchiveLogo
+import com.devson.pixchive.core.designsystem.component.PixchiveLogo
 import com.devson.pixchive.core.utils.BackupRestoreManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -301,11 +301,10 @@ private fun AppIdentityCard(versionName: String, onVersionTap: () -> Unit = {}) 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // App logo animation
-            AnimatedPixchiveLogo(
+            // App logo
+            PixchiveLogo(
                 modifier = Modifier.size(56.dp),
-                color = MaterialTheme.colorScheme.primary,
-                maskColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                color = MaterialTheme.colorScheme.primary
             )
 
             Column(modifier = Modifier.weight(1f)) {

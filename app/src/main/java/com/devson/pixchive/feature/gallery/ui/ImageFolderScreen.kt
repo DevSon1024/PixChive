@@ -346,26 +346,25 @@ fun ImageFolderScreen(
                                 ) { index ->
                                     val image = pagedImages[index] ?: return@items
                                     val isSelected = image.id in selectedImageIds
+                                    val isSelectionActive = selectedImageIds.isNotEmpty()
+                                    val onToggle = remember(image.id) {
+                                        { viewModel.toggleSelection(image.id) }
+                                    }
+                                    val onOpen = remember(image.id, index) {
+                                        { onImageClick(index) }
+                                    }
                                     GalleryImageItem(
                                         image = image,
                                         isSelected = isSelected,
-                                        isSelectionModeActive = selectedImageIds.isNotEmpty(),
+                                        isSelectionModeActive = isSelectionActive,
                                         isListMode = false,
                                         columnCount = animatedColumns.coerceIn(2, 4),
                                         viewSettings = viewSettings,
                                         aspectRatio = galleryCoverAspectRatio,
-                                        modifier = Modifier
-                                            .animateItem()
-                                            .fillMaxWidth(),
-                                        onThumbnailClick = { viewModel.toggleSelection(image.id) },
-                                        onClick = {
-                                            if (selectedImageIds.isNotEmpty()) {
-                                                viewModel.toggleSelection(image.id)
-                                            } else {
-                                                onImageClick(index)
-                                            }
-                                        },
-                                        onLongClick = { viewModel.toggleSelection(image.id) }
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onThumbnailClick = onToggle,
+                                        onClick = onOpen,
+                                        onLongClick = onToggle
                                     )
                                 }
 

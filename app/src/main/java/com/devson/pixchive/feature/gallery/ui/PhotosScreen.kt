@@ -408,9 +408,7 @@ fun PhotosScreen(
                                             aspectRatio = galleryCoverAspectRatio,
                                             onClick = onItemClick,
                                             onLongClick = onToggle,
-                                            modifier = Modifier
-                                                .animateItem()
-                                                .fillMaxWidth()
+                                            modifier = Modifier.fillMaxWidth()
                                         )
                                     }
                                     null -> Unit

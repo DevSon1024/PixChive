@@ -18,8 +18,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,41 +128,44 @@ private fun ThumbnailPlaceholder() {
 
 @Composable
 fun SelectionCheckmarkOverlay(visible: Boolean, isDense: Boolean = false) {
+    if (!visible) return
+
     val iconSize = if (isDense) 20.dp else 26.dp
     val circleSize = if (isDense) 32.dp else 40.dp
 
+    var appeared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { appeared = true }
+
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (visible) 0.45f else 0f,
-        animationSpec = tween(180),
+        targetValue = if (appeared) 0.45f else 0f,
+        animationSpec = tween(160),
         label = "scrimAlpha"
     )
     val checkScale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
+        targetValue = if (appeared) 1f else 0.5f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "checkScale"
     )
 
-    if (scrimAlpha > 0f || visible) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = scrimAlpha)),
+        contentAlignment = Alignment.Center
+    ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = scrimAlpha)),
+                .scale(checkScale)
+                .size(circleSize)
+                .background(MaterialTheme.colorScheme.primary, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .scale(checkScale)
-                    .size(circleSize)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.Check,
-                    contentDescription = "Selected",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(iconSize)
-                )
-            }
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = "Selected",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(iconSize)
+            )
         }
     }
 }
@@ -404,16 +410,8 @@ fun GalleryImageItem(
     val baseName = remember(fileName) { fileName.substringBeforeLast('.', fileName) }
     val extension = remember(fileName) { fileName.substringAfterLast('.', "").uppercase() }
 
-    val bgColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        animationSpec = tween(180),
-        label = "itemBg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        animationSpec = tween(180),
-        label = "itemBorder"
-    )
+    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
 
     val handleToggle = remember(onThumbnailClick, onLongClick) {
         { onThumbnailClick?.invoke() ?: onLongClick() }

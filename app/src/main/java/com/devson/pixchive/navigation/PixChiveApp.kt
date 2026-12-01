@@ -68,10 +68,24 @@ fun PixChiveApp(
     val imageListViewModel: ImageListViewModel = viewModel()
     val externalViewerViewModel: ExternalImageViewerViewModel = viewModel()
 
+    val isExternalLaunch = remember {
+        externalViewerViewModel.uiState.value !is com.devson.pixchive.feature.gallery.viewmodel.ExternalViewerUiState.Idle
+    }
+    val initialStartDestination: PixChiveDestination = remember(isExternalLaunch) {
+        if (isExternalLaunch) {
+            GalleryImageViewerDestination(bucketId = "external", initialIndex = 0)
+        } else {
+            HomeDestination
+        }
+    }
+
     LaunchedEffect(Unit) {
         externalViewerViewModel.navigationEvent.collect { initialIndex ->
             if (navController.currentDestination?.hasRoute<GalleryImageViewerDestination>() != true) {
                 navController.navigate(GalleryImageViewerDestination(bucketId = "external", initialIndex = initialIndex)) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        inclusive = true
+                    }
                     launchSingleTop = true
                 }
             }
@@ -183,6 +197,7 @@ fun PixChiveApp(
             ) {
                 NavGraph(
                     navController = navController,
+                    startDestination = initialStartDestination,
                     allImagesViewModel = allImagesViewModel,
                     imageListViewModel = imageListViewModel,
                     externalImageViewerViewModel = externalViewerViewModel,

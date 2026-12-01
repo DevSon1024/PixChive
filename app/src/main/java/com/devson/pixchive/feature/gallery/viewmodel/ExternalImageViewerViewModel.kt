@@ -345,15 +345,9 @@ class ExternalImageViewerViewModel(
             val metadata = repository.resolveSharedUriToMediaStore(openedItem.uri) ?: return@launch
             val folderIdentity = repository.lookupFolderIdentity(metadata.bucketId, metadata.volumeName) ?: return@launch
 
-            val sortPref = preferencesManager.gallerySortOptionFlow.first()
-            val msSortOrder = when (sortPref) {
-                "name_asc" -> "${MediaStore.Images.Media.DISPLAY_NAME} ASC"
-                "name_desc" -> "${MediaStore.Images.Media.DISPLAY_NAME} DESC"
-                "date_oldest" -> "${MediaStore.Images.Media.DATE_MODIFIED} ASC"
-                "size_asc" -> "${MediaStore.Images.Media.SIZE} ASC"
-                "size_desc" -> "${MediaStore.Images.Media.SIZE} DESC"
-                else -> "${MediaStore.Images.Media.DATE_MODIFIED} DESC"
-            }
+            // Always sort externally opened folder images by filename ascending (matching File Explorer)
+            // so PixChive's internal Gallery sort preference does not alter external browsing order.
+            val msSortOrder = "${MediaStore.Images.Media.DISPLAY_NAME} ASC, ${MediaStore.Images.Media._ID} ASC"
 
             val folderImages = repository.getFolderImagesStable(
                 bucketId = metadata.bucketId,

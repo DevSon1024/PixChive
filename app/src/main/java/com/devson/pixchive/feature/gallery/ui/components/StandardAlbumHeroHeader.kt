@@ -59,36 +59,24 @@ fun StandardAlbumHeroHeader(
     val backgroundColor = MaterialTheme.colorScheme.background
 
     val imageRequest = remember(coverImageUri) {
-        when (coverImageUri) {
-            is File -> ImageRequest.Builder(context)
-                .data(coverImageUri)
-                .bitmapConfig(Bitmap.Config.RGB_565)
-                .allowHardware(true)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .crossfade(300)
-                .build()
+        val builder = when (coverImageUri) {
+            is File -> ImageRequest.Builder(context).data(coverImageUri)
             is String -> if (coverImageUri.isNotBlank()) {
                 ImageRequest.Builder(context)
                     .data(if (coverImageUri.startsWith("/")) File(coverImageUri) else coverImageUri)
-                    .bitmapConfig(Bitmap.Config.RGB_565)
-                    .allowHardware(true)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .crossfade(300)
-                    .build()
             } else null
-            else -> coverImageUri?.let {
-                ImageRequest.Builder(context)
-                    .data(it)
-                    .bitmapConfig(Bitmap.Config.RGB_565)
-                    .allowHardware(true)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .crossfade(300)
-                    .build()
-            }
+            else -> coverImageUri?.let { ImageRequest.Builder(context).data(it) }
         }
+        builder
+            // Bypass 256px MediaStore thumbnail fetcher so hero cover decodes at crisp display resolution
+            ?.setParameter("full_res", true)
+            ?.size(1080)
+            ?.allowRgb565(false)
+            ?.allowHardware(true)
+            ?.memoryCachePolicy(CachePolicy.ENABLED)
+            ?.diskCachePolicy(CachePolicy.ENABLED)
+            ?.crossfade(300)
+            ?.build()
     }
 
     Box(

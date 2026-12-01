@@ -135,10 +135,16 @@ fun ImageViewScreen(
     }
 
     var hasLoadedImages by remember(bucketId) { mutableStateOf(false) }
+    val externalUiState by (externalViewerViewModel?.uiState
+        ?: remember {
+            kotlinx.coroutines.flow.MutableStateFlow(
+                com.devson.pixchive.feature.gallery.viewmodel.ExternalViewerUiState.Idle
+            )
+        }).collectAsState()
 
-    LaunchedEffect(bucketId) {
+    LaunchedEffect(bucketId, externalUiState) {
         if (bucketId == "external" && externalViewerViewModel != null) {
-            val contentState = externalViewerViewModel.uiState.value as?
+            val contentState = externalUiState as?
                 com.devson.pixchive.feature.gallery.viewmodel.ExternalViewerUiState.Content
             if (contentState != null) {
                 val externalGalleryImages = contentState.items.mapIndexed { idx, item ->
@@ -155,7 +161,7 @@ fun ImageViewScreen(
                 }
                 viewModel.setExternalViewerImages(externalGalleryImages)
             }
-        } else if (images.isEmpty()) {
+        } else if (bucketId != "external" && images.isEmpty()) {
             viewModel.loadViewerImages(bucketId)
         }
     }
@@ -178,6 +184,27 @@ fun ImageViewScreen(
         initialPage = initialIndex.coerceIn(0, images.lastIndex),
         pageCount = { images.size }
     )
+
+    var lastSyncedExternalContent by remember(bucketId) {
+        mutableStateOf<com.devson.pixchive.feature.gallery.viewmodel.ExternalViewerUiState.Content?>(null)
+    }
+    LaunchedEffect(bucketId, externalUiState, images.size) {
+        if (bucketId == "external") {
+            val contentState = externalUiState as?
+                com.devson.pixchive.feature.gallery.viewmodel.ExternalViewerUiState.Content
+            if (contentState != null &&
+                contentState != lastSyncedExternalContent &&
+                images.size == contentState.items.size &&
+                images.isNotEmpty()
+            ) {
+                val targetPage = contentState.initialIndex.coerceIn(0, images.lastIndex)
+                if (pagerState.currentPage != targetPage) {
+                    pagerState.scrollToPage(targetPage)
+                }
+                lastSyncedExternalContent = contentState
+            }
+        }
+    }
 
     val currentImage = images[pagerState.currentPage]
     val isBackgroundBlurEnabled by viewModel.isBackgroundBlurEnabled.collectAsState()

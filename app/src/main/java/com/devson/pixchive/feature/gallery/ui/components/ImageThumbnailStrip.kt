@@ -29,13 +29,13 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.devson.pixchive.core.data.models.GalleryImage
 import com.devson.pixchive.core.utils.ViewerImagePipeline
-import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageItem
 
 @Composable
 fun ImageThumbnailStrip(
     visible: Boolean,
-    items: List<ExternalImageItem>,
+    items: List<GalleryImage>,
     currentIndex: Int,
     onThumbnailClick: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -99,7 +99,7 @@ fun ImageThumbnailStrip(
                             .clickable { onThumbnailClick(index) }
                             .semantics {
                                 role = Role.Button
-                                contentDescription = "Thumbnail ${index + 1} of ${items.size}: ${item.displayName}"
+                                contentDescription = "Thumbnail ${index + 1} of ${items.size}: ${item.realPath.substringAfterLast('/')}"
                             }
                     ) {
                         AsyncImage(

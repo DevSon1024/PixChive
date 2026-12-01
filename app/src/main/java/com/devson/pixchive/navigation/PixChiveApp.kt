@@ -70,8 +70,8 @@ fun PixChiveApp(
 
     LaunchedEffect(Unit) {
         externalViewerViewModel.navigationEvent.collect { initialIndex ->
-            if (navController.currentDestination?.hasRoute<ExternalImageViewerDestination>() != true) {
-                navController.navigate(ExternalImageViewerDestination(initialIndex)) {
+            if (navController.currentDestination?.hasRoute<GalleryImageViewerDestination>() != true) {
+                navController.navigate(GalleryImageViewerDestination(bucketId = "external", initialIndex = initialIndex)) {
                     launchSingleTop = true
                 }
             }

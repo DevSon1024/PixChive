@@ -36,7 +36,9 @@ import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.devson.pixchive.core.data.models.GalleryImage
+import com.devson.pixchive.feature.gallery.ui.components.ImageThumbnailStrip
 import com.devson.pixchive.feature.gallery.viewmodel.GalleryFolderViewModel
+import kotlinx.coroutines.launch
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import com.devson.pixchive.feature.reader.ui.components.ImageDetailsDialog
@@ -66,12 +68,14 @@ fun ImageViewScreen(
     initialIndex: Int,
     onNavigateBack: () -> Unit,
     viewModel: GalleryFolderViewModel = viewModel(),
-    fileOpsViewModel: FileOperationsViewModel = viewModel()
+    fileOpsViewModel: FileOperationsViewModel = viewModel(),
+    externalViewerViewModel: com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewModel? = null
 ) {
     val images by viewModel.images.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
 
     var controlsVisible by remember { mutableStateOf(true) }
+    var isThumbnailStripVisible by remember { mutableStateOf(true) }
     var showInfoDialog by remember { mutableStateOf<GalleryImage?>(null) }
     var showDeleteSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -82,7 +86,12 @@ fun ImageViewScreen(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             fileOpsViewModel.onPermissionGranted(context)
-            onNavigateBack()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        fileOpsViewModel.successfulDeletions.collect { uris ->
+            viewModel.removeViewerImages(uris)
         }
     }
 
@@ -125,8 +134,38 @@ fun ImageViewScreen(
         }
     }
 
+    var hasLoadedImages by remember(bucketId) { mutableStateOf(false) }
+
     LaunchedEffect(bucketId) {
-        if (images.isEmpty()) viewModel.loadViewerImages(bucketId)
+        if (bucketId == "external" && externalViewerViewModel != null) {
+            val contentState = externalViewerViewModel.uiState.value as?
+                com.devson.pixchive.feature.gallery.viewmodel.ExternalViewerUiState.Content
+            if (contentState != null) {
+                val externalGalleryImages = contentState.items.mapIndexed { idx, item ->
+                    GalleryImage(
+                        id = idx.toLong() + 1L,
+                        uri = item.uri,
+                        realPath = item.displayName,
+                        dateModified = item.dateModified,
+                        size = item.size,
+                        width = item.width,
+                        height = item.height,
+                        mimeType = item.mimeType
+                    )
+                }
+                viewModel.setExternalViewerImages(externalGalleryImages)
+            }
+        } else if (images.isEmpty()) {
+            viewModel.loadViewerImages(bucketId)
+        }
+    }
+
+    LaunchedEffect(images.size) {
+        if (images.isNotEmpty()) {
+            hasLoadedImages = true
+        } else if (hasLoadedImages) {
+            onNavigateBack()
+        }
     }
 
     if (isLoading || images.isEmpty()) {
@@ -134,6 +173,7 @@ fun ImageViewScreen(
         return
     }
 
+    val coroutineScope = rememberCoroutineScope()
     val pagerState = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, images.lastIndex),
         pageCount = { images.size }
@@ -258,20 +298,59 @@ fun ImageViewScreen(
                     )
                 }
 
-                IconButton(
-                    onClick = { showInfoDialog = currentImage },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.15f))
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        Icons.Default.Info,
-                        contentDescription = "Info",
-                        tint = Color.White
-                    )
+                    if (images.size > 1) {
+                        IconButton(
+                            onClick = { isThumbnailStripVisible = !isThumbnailStripVisible },
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (isThumbnailStripVisible) Color.White.copy(alpha = 0.28f)
+                                    else Color.White.copy(alpha = 0.15f)
+                                )
+                        ) {
+                            Icon(
+                                Icons.Default.ViewCarousel,
+                                contentDescription = "Toggle Filmstrip",
+                                tint = Color.White
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { showInfoDialog = currentImage },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.15f))
+                    ) {
+                        Icon(
+                            Icons.Default.Info,
+                            contentDescription = "Info",
+                            tint = Color.White
+                        )
+                    }
                 }
             }
+        }
+
+        // Filmstrip Thumbnail Bar
+        if (images.size > 1) {
+            ImageThumbnailStrip(
+                visible = controlsVisible && isThumbnailStripVisible,
+                items = images,
+                currentIndex = pagerState.currentPage,
+                onThumbnailClick = { targetIndex ->
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(targetIndex)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 104.dp)
+            )
         }
 
         // Bottom Bar

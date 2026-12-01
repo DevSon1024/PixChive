@@ -39,7 +39,6 @@ import androidx.compose.ui.Modifier
 import com.devson.pixchive.feature.gallery.viewmodel.AllImagesViewModel
 import com.devson.pixchive.feature.gallery.viewmodel.ImageListViewModel
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewModel
-import com.devson.pixchive.feature.gallery.ui.ExternalImageViewerScreen
 
 private fun topLevelTabIndex(destination: NavDestination): Int = when {
     destination.hasRoute<HomeDestination>() -> 0
@@ -256,18 +255,10 @@ fun NavGraph(
 
             composable<GalleryImageViewerDestination> { backStackEntry ->
                 val destination: GalleryImageViewerDestination = backStackEntry.toRoute()
-                ImageViewScreen(
-                    bucketId = destination.bucketId,
-                    initialIndex = destination.initialIndex,
-                    onNavigateBack = safeNavigateBack
-                )
-            }
-
-            composable<ExternalImageViewerDestination> { backStackEntry ->
-                val destination: ExternalImageViewerDestination = backStackEntry.toRoute()
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val activity = context as? androidx.activity.ComponentActivity
-                ExternalImageViewerScreen(
+                ImageViewScreen(
+                    bucketId = destination.bucketId,
                     initialIndex = destination.initialIndex,
                     onNavigateBack = {
                         if (navController.previousBackStackEntry != null) {
@@ -276,7 +267,7 @@ fun NavGraph(
                             activity?.finish()
                         }
                     },
-                    viewModel = externalImageViewerViewModel
+                    externalViewerViewModel = externalImageViewerViewModel
                 )
             }
 

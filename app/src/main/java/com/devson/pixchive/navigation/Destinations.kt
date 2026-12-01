@@ -54,11 +54,6 @@ data class GalleryImageViewerDestination(
 ) : PixChiveDestination
 
 @Serializable
-data class ExternalImageViewerDestination(
-    val initialIndex: Int = 0
-) : PixChiveDestination
-
-@Serializable
 data class SearchResultsDestination(val query: String) : PixChiveDestination
 
 @Serializable

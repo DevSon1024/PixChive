@@ -270,6 +270,18 @@ val folderName: StateFlow<String> = _folderName.asStateFlow()
         _selectedIds.value = emptySet()
     }
 
+    fun setExternalViewerImages(externalImages: List<GalleryImage>) {
+        _viewerImages.value = externalImages
+        _isLoading.value = false
+    }
+
+    fun removeViewerImages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val uriSet = uris.toSet()
+        _viewerImages.value = _viewerImages.value.filterNot { it.uri in uriSet }
+        activePagingSource?.invalidate()
+    }
+
     fun renameSelectedImage(newName: String, images: List<GalleryImage>) {
         val selectedId = _selectedIds.value.firstOrNull() ?: return
         val image = images.find { it.id == selectedId } ?: return

@@ -10,6 +10,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -18,6 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.navigation.compose.rememberNavController
 import com.devson.pixchive.core.data.PreferencesManager
+import com.devson.pixchive.core.designsystem.component.LocalLiquidGlassEnabled
+import com.devson.pixchive.core.designsystem.component.LocalLiveTabSwitchOnScrub
 import com.devson.pixchive.core.designsystem.theme.AppThemePalette
 import com.devson.pixchive.core.designsystem.theme.PixchiveTheme
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewModel
@@ -49,6 +52,8 @@ class MainActivity : ComponentActivity() {
             val selectedPaletteStr by preferencesManager.selectedPaletteFlow.collectAsState(initial = "BLUE")
             val selectedPalette = try { AppThemePalette.valueOf(selectedPaletteStr) } catch (e: Exception) { AppThemePalette.BLUE }
             val isNavBarTransparent by preferencesManager.navBarTransparentFlow.collectAsState(initial = true)
+            val isLiquidGlassEnabled by preferencesManager.liquidGlassEnabledFlow.collectAsState(initial = true)
+            val liveTabSwitchOnScrub by preferencesManager.liveTabSwitchOnScrubFlow.collectAsState(initial = false)
 
             // Determine if dark theme should be enabled based on preference
             val isDarkTheme = when (appTheme) {
@@ -63,11 +68,16 @@ class MainActivity : ComponentActivity() {
                 palette = selectedPalette,
                 isNavBarTransparent = isNavBarTransparent
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+                CompositionLocalProvider(
+                    LocalLiquidGlassEnabled provides isLiquidGlassEnabled,
+                    LocalLiveTabSwitchOnScrub provides liveTabSwitchOnScrub
                 ) {
-                    PixChiveApp()
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        PixChiveApp()
+                    }
                 }
             }
         }

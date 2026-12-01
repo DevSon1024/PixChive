@@ -1,7 +1,12 @@
 package com.devson.pixchive.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -36,6 +41,14 @@ import com.devson.pixchive.feature.gallery.viewmodel.ImageListViewModel
 import com.devson.pixchive.feature.gallery.viewmodel.ExternalImageViewerViewModel
 import com.devson.pixchive.feature.gallery.ui.ExternalImageViewerScreen
 
+private fun topLevelTabIndex(destination: NavDestination): Int = when {
+    destination.hasRoute<HomeDestination>() -> 0
+    destination.hasRoute<GalleryDestination>() -> 1
+    destination.hasRoute<LibraryDestination>() -> 2
+    destination.hasRoute<SettingsDestination>() -> 3
+    else -> -1
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun NavGraph(
@@ -57,28 +70,88 @@ fun NavGraph(
             startDestination = startDestination,
             modifier = Modifier.fillMaxSize(),
             enterTransition = {
-                slideIntoContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Left,
-                    animationSpec = tween(300)
-                )
+                val initialTab = topLevelTabIndex(initialState.destination)
+                val targetTab = topLevelTabIndex(targetState.destination)
+                if (initialTab != -1 && targetTab != -1 && initialTab != targetTab) {
+                    val direction = if (targetTab > initialTab) {
+                        AnimatedContentTransitionScope.SlideDirection.Left
+                    } else {
+                        AnimatedContentTransitionScope.SlideDirection.Right
+                    }
+                    slideIntoContainer(
+                        towards = direction,
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                        initialOffset = { fullWidth -> fullWidth / 5 }
+                    ) + fadeIn(animationSpec = tween(220))
+                } else {
+                    slideIntoContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Left,
+                        animationSpec = tween(300)
+                    )
+                }
             },
             exitTransition = {
-                slideOutOfContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Left,
-                    animationSpec = tween(300)
-                )
+                val initialTab = topLevelTabIndex(initialState.destination)
+                val targetTab = topLevelTabIndex(targetState.destination)
+                if (initialTab != -1 && targetTab != -1 && initialTab != targetTab) {
+                    val direction = if (targetTab > initialTab) {
+                        AnimatedContentTransitionScope.SlideDirection.Left
+                    } else {
+                        AnimatedContentTransitionScope.SlideDirection.Right
+                    }
+                    slideOutOfContainer(
+                        towards = direction,
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                        targetOffset = { fullWidth -> fullWidth / 5 }
+                    ) + fadeOut(animationSpec = tween(180))
+                } else {
+                    slideOutOfContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Left,
+                        animationSpec = tween(300)
+                    )
+                }
             },
             popEnterTransition = {
-                slideIntoContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Right,
-                    animationSpec = tween(300)
-                )
+                val initialTab = topLevelTabIndex(initialState.destination)
+                val targetTab = topLevelTabIndex(targetState.destination)
+                if (initialTab != -1 && targetTab != -1 && initialTab != targetTab) {
+                    val direction = if (targetTab > initialTab) {
+                        AnimatedContentTransitionScope.SlideDirection.Left
+                    } else {
+                        AnimatedContentTransitionScope.SlideDirection.Right
+                    }
+                    slideIntoContainer(
+                        towards = direction,
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                        initialOffset = { fullWidth -> fullWidth / 5 }
+                    ) + fadeIn(animationSpec = tween(220))
+                } else {
+                    slideIntoContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Right,
+                        animationSpec = tween(300)
+                    )
+                }
             },
             popExitTransition = {
-                slideOutOfContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Right,
-                    animationSpec = tween(300)
-                )
+                val initialTab = topLevelTabIndex(initialState.destination)
+                val targetTab = topLevelTabIndex(targetState.destination)
+                if (initialTab != -1 && targetTab != -1 && initialTab != targetTab) {
+                    val direction = if (targetTab > initialTab) {
+                        AnimatedContentTransitionScope.SlideDirection.Left
+                    } else {
+                        AnimatedContentTransitionScope.SlideDirection.Right
+                    }
+                    slideOutOfContainer(
+                        towards = direction,
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                        targetOffset = { fullWidth -> fullWidth / 5 }
+                    ) + fadeOut(animationSpec = tween(180))
+                } else {
+                    slideOutOfContainer(
+                        AnimatedContentTransitionScope.SlideDirection.Right,
+                        animationSpec = tween(300)
+                    )
+                }
             }
         ) {
             composable<HomeDestination> {

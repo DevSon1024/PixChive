@@ -21,12 +21,21 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -35,6 +44,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.devson.pixchive.core.designsystem.component.CapsuleBottomBar
+import com.devson.pixchive.core.designsystem.component.LocalBackdropContainerOffset
+import com.devson.pixchive.core.designsystem.component.LocalBackdropGraphicsLayer
+import com.devson.pixchive.core.designsystem.component.LocalLiquidGlassEnabled
 import com.devson.pixchive.core.designsystem.component.NavTabItem
 import com.devson.pixchive.feature.gallery.viewmodel.AllImagesViewModel
 import com.devson.pixchive.feature.gallery.viewmodel.ImageListViewModel
@@ -92,62 +104,91 @@ fun PixChiveApp(
 
     // Capsule bottom bar is visible on root tabs when not in selection mode
     val showBottomBar = selectedTabIndex != -1 && !isSelectionActive
+    val isLiquidGlassEnabled = LocalLiquidGlassEnabled.current
+    val shouldRecordBackdrop = isLiquidGlassEnabled && showBottomBar
+    val backdropLayer = rememberGraphicsLayer()
+    var containerOffsetInRoot by remember { mutableStateOf(Offset.Zero) }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        bottomBar = {
-            AnimatedVisibility(
-                visible = showBottomBar,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding(),
-                    contentAlignment = Alignment.BottomCenter
+    CompositionLocalProvider(
+        LocalBackdropGraphicsLayer provides if (shouldRecordBackdrop) backdropLayer else null,
+        LocalBackdropContainerOffset provides containerOffsetInRoot
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            bottomBar = {
+                AnimatedVisibility(
+                    visible = showBottomBar,
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
                 ) {
-                    CapsuleBottomBar(
-                        items = tabItems,
-                        selectedTabIndex = if (selectedTabIndex >= 0) selectedTabIndex else 0,
-                        onTabSelected = { index ->
-                            val targetDestination: PixChiveDestination = when (index) {
-                                0 -> HomeDestination
-                                1 -> GalleryDestination
-                                2 -> LibraryDestination
-                                3 -> SettingsDestination
-                                else -> HomeDestination
-                            }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        CapsuleBottomBar(
+                            items = tabItems,
+                            selectedTabIndex = if (selectedTabIndex >= 0) selectedTabIndex else 0,
+                            onTabSelected = { index ->
+                                val targetDestination: PixChiveDestination = when (index) {
+                                    0 -> HomeDestination
+                                    1 -> GalleryDestination
+                                    2 -> LibraryDestination
+                                    3 -> SettingsDestination
+                                    else -> HomeDestination
+                                }
 
-                            if (selectedTabIndex != index) {
-                                if (targetDestination == HomeDestination) {
-                                    navController.popBackStack(
-                                        navController.graph.findStartDestination().id,
-                                        inclusive = false
-                                    )
-                                } else {
-                                    navController.navigate(targetDestination) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
+                                if (selectedTabIndex != index) {
+                                    if (targetDestination == HomeDestination) {
+                                        navController.popBackStack(
+                                            navController.graph.findStartDestination().id,
+                                            inclusive = false
+                                        )
+                                    } else {
+                                        navController.navigate(targetDestination) {
+                                            popUpTo(navController.graph.findStartDestination().id) {
+                                                saveState = true
+                                            }
+                                            launchSingleTop = true
+                                            restoreState = true
                                         }
-                                        launchSingleTop = true
-                                        restoreState = true
                                     }
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
+        ) { _ ->
+            // Record backdrop layer behind the floating Liquid Glass capsule bar
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        containerOffsetInRoot = coords.positionInRoot()
+                    }
+                    .then(
+                        if (shouldRecordBackdrop) {
+                            Modifier.drawWithContent {
+                                backdropLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                drawLayer(backdropLayer)
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                NavGraph(
+                    navController = navController,
+                    allImagesViewModel = allImagesViewModel,
+                    imageListViewModel = imageListViewModel,
+                    externalImageViewerViewModel = externalViewerViewModel,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
-    ) { _ ->
-        // NavHost occupies full screen for edge-to-edge drawing; screens handle their own insets
-        NavGraph(
-            navController = navController,
-            allImagesViewModel = allImagesViewModel,
-            imageListViewModel = imageListViewModel,
-            externalImageViewerViewModel = externalViewerViewModel,
-            modifier = Modifier.fillMaxSize()
-        )
     }
 }

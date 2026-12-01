@@ -14,12 +14,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.devson.pixchive.core.data.FileOperationsViewModel
 import com.devson.pixchive.core.data.PreferencesManager
+import com.devson.pixchive.core.designsystem.component.LocalLiquidGlassEnabled
 import com.devson.pixchive.feature.gallery.ui.components.CustomRenameDialog
 import com.devson.pixchive.feature.gallery.ui.components.DetailsDialog
 import com.devson.pixchive.feature.gallery.ui.components.GallerySelectionBottomBar
@@ -157,16 +164,39 @@ fun GalleryMainScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
+        val isLiquidGlassEnabled = LocalLiquidGlassEnabled.current
+        val selectionBackdropLayer = rememberGraphicsLayer()
+        var selectionContainerOffsetInRoot by remember { mutableStateOf(Offset.Zero) }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = paddingValues.calculateTopPadding())
         ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = !isInSelectionMode
-            ) { page ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        selectionContainerOffsetInRoot = coords.positionInRoot()
+                    }
+                    .then(
+                        if (isLiquidGlassEnabled && isInSelectionMode) {
+                            Modifier.drawWithContent {
+                                selectionBackdropLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                drawLayer(selectionBackdropLayer)
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    userScrollEnabled = !isInSelectionMode
+                ) { page ->
                 when (page) {
                     0 -> AlbumsScreen(
                         onNavigateBack = onNavigateBack,
@@ -193,6 +223,7 @@ fun GalleryMainScreen(
                         viewModel = allImagesViewModel
                     )
                 }
+                }
             }
 
             // Floating Selection Bottom Bar
@@ -211,6 +242,8 @@ fun GalleryMainScreen(
                     selectedImages = if (isAlbums) emptyList() else selectedImages,
                     selectedCount = selectedCount,
                     fileOpsViewModel = fileOpsViewModel,
+                    backdropLayer = if (isLiquidGlassEnabled) selectionBackdropLayer else null,
+                    containerOffsetInRoot = selectionContainerOffsetInRoot,
                     onMove = {
                         explorerOperationType = "MOVE"
                         showStorageExplorer = true

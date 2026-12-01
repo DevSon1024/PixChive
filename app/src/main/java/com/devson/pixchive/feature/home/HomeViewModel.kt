@@ -2,6 +2,7 @@ package com.devson.pixchive.feature.home
 
 import android.app.Application
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.asFlow
@@ -22,10 +23,29 @@ import com.devson.pixchive.core.workers.FolderValidationWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+@Immutable
+data class FolderImportProgress(
+    val folderName: String,
+    val scannedImages: Int = 0,
+    val scannedFolders: Int = 0,
+    val isPreparing: Boolean = true,
+    val isFinalizing: Boolean = false,
+    val statusText: String? = null
+)
+
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
+
+    companion object {
+        private val scanMutex = Mutex()
+        private val _sharedImportProgress = MutableStateFlow<FolderImportProgress?>(null)
+        @Volatile
+        private var lastHandledShowHidden: Boolean? = null
+    }
 
     private val preferencesManager = PreferencesManager(application)
     private val app = getApplication<PixChiveApplication>()
@@ -65,18 +85,29 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val folders: StateFlow<List<FolderWithCover>> = combine(
         preferencesManager.foldersFlow,
         imageDao.getAllFolderCoversFlow(),
+        imageDao.getAllFolderStatsFlow(),
         historyDao.getRecentHistory(),
         _sortOption
-    ) { folderList, covers, history, sortOption ->
+    ) { folderList, covers, statsList, history, sortOption ->
         val coverMap = covers.associate { it.folderId to it.coverUri }
+        val statsMap = statsList.associateBy { it.folderId }
         val historyMap = history.groupBy { it.folderId }
         val withCovers = folderList.map { folder ->
+            val folderStats = statsMap[folder.id]
+            val updatedFolder = if (folderStats != null) {
+                folder.copy(
+                    chapterCount = folderStats.chapterCount,
+                    imageCount = folderStats.imageCount
+                )
+            } else {
+                folder
+            }
             val folderHistory = historyMap[folder.id]?.firstOrNull()
             val progress = if (folderHistory != null && folderHistory.totalPages > 0) {
                 (folderHistory.currentPage + 1f) / folderHistory.totalPages.toFloat()
             } else 0f
             FolderWithCover(
-                folder = folder,
+                folder = updatedFolder,
                 coverUri = coverMap[folder.id],
                 readProgress = progress
             )
@@ -87,6 +118,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    val importProgress: StateFlow<FolderImportProgress?> = _sharedImportProgress.asStateFlow()
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
@@ -108,6 +141,70 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         loadPreferences()
+        observeShowHiddenChanges()
+    }
+
+    private fun observeShowHiddenChanges() {
+        viewModelScope.launch(Dispatchers.IO) {
+            preferencesManager.showHiddenFilesFlow.collect { showHidden ->
+                val previous = lastHandledShowHidden
+                lastHandledShowHidden = showHidden
+                if (previous != null && previous != showHidden) {
+                    rescanFoldersForHiddenSetting(showHidden)
+                }
+            }
+        }
+    }
+
+    private suspend fun rescanFoldersForHiddenSetting(showHidden: Boolean) {
+        scanMutex.withLock {
+            val currentFolders = preferencesManager.foldersFlow.first()
+            if (currentFolders.isEmpty()) return
+
+            _isLoading.value = true
+            val actionLabel = if (showHidden) {
+                "Adding hidden files and chapters..."
+            } else {
+                "Removing hidden files and chapters..."
+            }
+
+            try {
+                val updatedFolders = mutableListOf<ComicFolder>()
+                for (folder in currentFolders) {
+                    _sharedImportProgress.value = FolderImportProgress(
+                        folderName = folder.displayName,
+                        isPreparing = true,
+                        statusText = actionLabel
+                    )
+                    FolderScanner.scanAndInsert(
+                        context = getApplication(),
+                        folderUri = Uri.parse(folder.uri),
+                        folderId = folder.id,
+                        imageDao = imageDao,
+                        showHidden = showHidden,
+                        lastScanTime = 0L,
+                        onProgress = { images, scannedFolders ->
+                            _sharedImportProgress.value = FolderImportProgress(
+                                folderName = folder.displayName,
+                                scannedImages = images,
+                                scannedFolders = scannedFolders,
+                                isPreparing = false,
+                                statusText = actionLabel
+                            )
+                        }
+                    )
+                    val chapterCount = imageDao.getChapterCount(folder.id)
+                    val imageCount = imageDao.getImageCount(folder.id)
+                    updatedFolders.add(folder.copy(chapterCount = chapterCount, imageCount = imageCount))
+                }
+                preferencesManager.saveFolders(updatedFolders)
+            } catch (e: Exception) {
+                _errorMessage.value = "Failed to refresh folders: ${e.message}"
+            } finally {
+                _sharedImportProgress.value = null
+                _isLoading.value = false
+            }
+        }
     }
 
     private fun loadPreferences() {
@@ -182,42 +279,57 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addFolder(uri: Uri, name: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            _isLoading.value = true
-            _errorMessage.value = null
+            scanMutex.withLock {
+                _isLoading.value = true
+                _errorMessage.value = null
+                _sharedImportProgress.value = FolderImportProgress(folderName = name, isPreparing = true)
 
-            try {
-                val folderId = UUID.randomUUID().toString()
-                val showHidden = preferencesManager.showHiddenFilesFlow.first()
+                try {
+                    val folderId = UUID.randomUUID().toString()
+                    val showHidden = preferencesManager.showHiddenFilesFlow.first()
 
-                FolderScanner.scanAndInsert(
-                    getApplication(),
-                    uri,
-                    folderId,
-                    imageDao,
-                    showHidden
-                )
+                    FolderScanner.scanAndInsert(
+                        context = getApplication(),
+                        folderUri = uri,
+                        folderId = folderId,
+                        imageDao = imageDao,
+                        showHidden = showHidden,
+                        onProgress = { images, folders ->
+                            _sharedImportProgress.value = FolderImportProgress(
+                                folderName = name,
+                                scannedImages = images,
+                                scannedFolders = folders,
+                                isPreparing = false
+                            )
+                        }
+                    )
 
-                val chapterCount = imageDao.getChapterCount(folderId)
-                val imageCount = imageDao.getImageCount(folderId)
+                    _sharedImportProgress.value = (_sharedImportProgress.value ?: FolderImportProgress(folderName = name))
+                        .copy(isPreparing = false, isFinalizing = true)
 
-                val newFolder = ComicFolder(
-                    id = folderId,
-                    name = name,
-                    uri = uri.toString(),
-                    path = uri.path ?: "",
-                    chapterCount = chapterCount,
-                    imageCount = imageCount,
-                    dateAdded = System.currentTimeMillis()
-                )
+                    val chapterCount = imageDao.getChapterCount(folderId)
+                    val imageCount = imageDao.getImageCount(folderId)
 
-                val currentFolders = preferencesManager.foldersFlow.first()
-                val updatedFolders = currentFolders + newFolder
-                preferencesManager.saveFolders(updatedFolders)
+                    val newFolder = ComicFolder(
+                        id = folderId,
+                        name = name,
+                        uri = uri.toString(),
+                        path = uri.path ?: "",
+                        chapterCount = chapterCount,
+                        imageCount = imageCount,
+                        dateAdded = System.currentTimeMillis()
+                    )
 
-            } catch (e: Exception) {
-                _errorMessage.value = "Failed to add folder: ${e.message}"
-            } finally {
-                _isLoading.value = false
+                    val currentFolders = preferencesManager.foldersFlow.first()
+                    val updatedFolders = currentFolders + newFolder
+                    preferencesManager.saveFolders(updatedFolders)
+
+                } catch (e: Exception) {
+                    _errorMessage.value = "Failed to add folder: ${e.message}"
+                } finally {
+                    _sharedImportProgress.value = null
+                    _isLoading.value = false
+                }
             }
         }
     }

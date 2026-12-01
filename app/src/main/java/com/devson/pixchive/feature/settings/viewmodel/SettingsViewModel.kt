@@ -39,6 +39,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val isBackgroundBlurEnabled: StateFlow<Boolean> = prefs.isBackgroundBlurEnabledFlow
         .stateIn(viewModelScope, SharingStarted.Lazily, true)
 
+    val isLiquidGlassEnabled: StateFlow<Boolean> = prefs.liquidGlassEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.Lazily, true)
+
+    val liveTabSwitchOnScrub: StateFlow<Boolean> = prefs.liveTabSwitchOnScrubFlow
+        .stateIn(viewModelScope, SharingStarted.Lazily, false)
+
     fun setDarkTheme(isDark: Boolean) {
         viewModelScope.launch {
             prefs.saveAppTheme(if (isDark) "dark" else "light")
@@ -72,6 +78,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setBackgroundBlurEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefs.setBackgroundBlurEnabled(enabled)
+        }
+    }
+
+    fun setLiquidGlassEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setLiquidGlassEnabled(enabled)
+        }
+    }
+
+    fun setLiveTabSwitchOnScrub(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setLiveTabSwitchOnScrub(enabled)
         }
     }
 }

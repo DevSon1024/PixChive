@@ -34,7 +34,8 @@ object FolderScanner {
         folderId: String,
         imageDao: ImageDao,
         showHidden: Boolean,
-        lastScanTime: Long = 0L
+        lastScanTime: Long = 0L,
+        onProgress: ((scannedImages: Int, scannedFolders: Int) -> Unit)? = null
     ) = withContext(Dispatchers.IO) {
         // Build MediaStore URI map strictly on IO; cooperative-yield every 5000 rows
         // so a huge MediaStore doesn't block cancellation for too long.
@@ -52,8 +53,20 @@ object FolderScanner {
 
             val existingPaths = imageDao.getAllPathsForFolder(folderId).toMutableSet()
             val buffer = mutableListOf<ImageEntity>()
+            var scannedImages = 0
+            var scannedFolders = 1
+            onProgress?.invoke(0, scannedFolders)
 
-            scanRecursive(rootFile, showHidden, lastScanTime, existingPaths) { file ->
+            scanRecursive(
+                directory = rootFile,
+                showHidden = showHidden,
+                lastScanTime = lastScanTime,
+                existingPaths = existingPaths,
+                onDirectoryEntered = {
+                    scannedFolders++
+                    onProgress?.invoke(scannedImages, scannedFolders)
+                }
+            ) { file ->
                 val contentUri = mediaStoreUriMap[file.absolutePath]
                     ?: Uri.fromFile(file).toString()
 
@@ -71,6 +84,10 @@ object FolderScanner {
                     )
                 )
                 existingPaths.remove(file.absolutePath)
+                scannedImages++
+                if (scannedImages % 25 == 0) {
+                    onProgress?.invoke(scannedImages, scannedFolders)
+                }
 
                 if (buffer.size >= BATCH_SIZE) {
                     // Each batch is its own transaction; keeps write-lock windows short
@@ -80,6 +97,8 @@ object FolderScanner {
                     yield()
                 }
             }
+
+            onProgress?.invoke(scannedImages, scannedFolders)
 
             if (buffer.isNotEmpty()) {
                 imageDao.insertImages(buffer)
@@ -136,6 +155,7 @@ object FolderScanner {
         showHidden: Boolean,
         lastScanTime: Long,
         existingPaths: MutableSet<String>,
+        onDirectoryEntered: (() -> Unit)? = null,
         onImageFound: suspend (File) -> Unit
     ) {
         val files = directory.listFiles() ?: return
@@ -153,7 +173,8 @@ object FolderScanner {
                     existingPaths.removeAll { it.startsWith(file.absolutePath + File.separator) }
                     continue
                 }
-                scanRecursive(file, showHidden, lastScanTime, existingPaths, onImageFound)
+                onDirectoryEntered?.invoke()
+                scanRecursive(file, showHidden, lastScanTime, existingPaths, onDirectoryEntered, onImageFound)
             } else if (file.isFile && isImageFile(file.name)) {
                 onImageFound(file)
             }

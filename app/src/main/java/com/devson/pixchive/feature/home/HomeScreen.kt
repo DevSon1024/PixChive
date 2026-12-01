@@ -171,9 +171,7 @@ fun HomeScreen(
                         LazyColumn(
                             contentPadding = PaddingValues(
                                 top = 8.dp,
-                                bottom = 100.dp,
-                                start = 16.dp,
-                                end = 16.dp
+                                bottom = 100.dp
                             ),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                             modifier = Modifier.fillMaxSize()
@@ -181,7 +179,9 @@ fun HomeScreen(
                             // 1. QUICK NAVIGATION SHORTCUT CARDS
                             item {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     // Browse Gallery Card
@@ -275,39 +275,42 @@ fun HomeScreen(
                                 item {
                                     HomeSectionHeader(
                                         title = "Jump Back In",
-                                        icon = Icons.Default.History
+                                        icon = Icons.Default.History,
+                                        modifier = Modifier.padding(horizontal = 16.dp)
                                     )
                                 }
 
                                 item {
-                                    val carouselState = rememberCarouselState { recentHistory.size }
-                                    HorizontalMultiBrowseCarousel(
-                                        state = carouselState,
-                                        preferredItemWidth = 160.dp,
-                                        itemSpacing = 12.dp,
-                                        contentPadding = PaddingValues(horizontal = 0.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(220.dp)
-                                    ) { index ->
-                                        val entry = recentHistory[index]
-                                        val mainFolderName = folders.find { it.id == entry.folderId }?.displayName ?: ""
-                                        HistoryCard(
-                                            entry = entry,
-                                            mainFolderName = mainFolderName,
-                                            onClick = {
-                                                onResumeChapter(entry.folderId, entry.chapterPath, entry.currentPage)
-                                            },
-                                            onDeleteClick = {
-                                                viewModel.removeHistoryItem(entry.folderId, entry.chapterPath)
-                                            },
-                                            onGoToFolder = {
-                                                onFolderClick(entry.folderId)
-                                            },
+                                    key(recentHistory.size) {
+                                        val carouselState = rememberCarouselState { recentHistory.size }
+                                        HorizontalMultiBrowseCarousel(
+                                            state = carouselState,
+                                            preferredItemWidth = 160.dp,
+                                            itemSpacing = 12.dp,
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
                                             modifier = Modifier
+                                                .fillMaxWidth()
                                                 .height(220.dp)
-                                                .maskClip(RoundedCornerShape(18.dp))
-                                        )
+                                        ) { index ->
+                                            val entry = recentHistory.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel
+                                            val mainFolderName = folders.find { it.id == entry.folderId }?.displayName ?: ""
+                                            HistoryCard(
+                                                entry = entry,
+                                                mainFolderName = mainFolderName,
+                                                onClick = {
+                                                    onResumeChapter(entry.folderId, entry.chapterPath, entry.currentPage)
+                                                },
+                                                onDeleteClick = {
+                                                    viewModel.removeHistoryItem(entry.folderId, entry.chapterPath)
+                                                },
+                                                onGoToFolder = {
+                                                    onFolderClick(entry.folderId)
+                                                },
+                                                modifier = Modifier
+                                                    .height(220.dp)
+                                                    .maskClip(RoundedCornerShape(18.dp))
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -316,7 +319,9 @@ fun HomeScreen(
                             if (folders.isNotEmpty()) {
                                 item {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -331,11 +336,13 @@ fun HomeScreen(
                                 }
 
                                 items(folders.take(4), key = { it.id }) { folderItem ->
-                                    FolderCard(
-                                        folderWithCover = folderItem,
-                                        onDelete = { viewModel.removeFolder(folderItem.id) },
-                                        onClick = { onFolderClick(folderItem.id) }
-                                    )
+                                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                        FolderCard(
+                                            folderWithCover = folderItem,
+                                            onDelete = { viewModel.removeFolder(folderItem.id) },
+                                            onClick = { onFolderClick(folderItem.id) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -347,10 +354,14 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeSectionHeader(title: String, icon: ImageVector) {
+private fun HomeSectionHeader(
+    title: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(vertical = 4.dp)
+        modifier = modifier.padding(vertical = 4.dp)
     ) {
         Box(
             modifier = Modifier

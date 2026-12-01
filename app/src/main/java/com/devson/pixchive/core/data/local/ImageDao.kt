@@ -9,6 +9,7 @@ import androidx.room.RawQuery
 import androidx.room.Transaction
 import androidx.sqlite.db.SupportSQLiteQuery
 import com.devson.pixchive.core.data.FolderCover
+import com.devson.pixchive.core.data.FolderStats
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -36,6 +37,15 @@ interface ImageDao {
         GROUP BY i.folderId
     """)
     fun getAllFolderCoversFlow(): Flow<List<FolderCover>>
+
+    @Query("""
+        SELECT folderId,
+               COUNT(*) AS imageCount,
+               COUNT(DISTINCT parentFolderPath) AS chapterCount
+        FROM images
+        GROUP BY folderId
+    """)
+    fun getAllFolderStatsFlow(): Flow<List<FolderStats>>
 
     // Chunked non-Paging fetch to avoid loading the entire table in one allocation.
     // Use limit/offset loops on the call site to stream results incrementally.

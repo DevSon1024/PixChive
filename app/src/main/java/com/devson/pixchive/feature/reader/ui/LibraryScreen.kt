@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +57,7 @@ import com.devson.pixchive.core.data.local.HistoryEntity
 import com.devson.pixchive.core.designsystem.component.*
 import com.devson.pixchive.core.utils.PermissionHelper
 import com.devson.pixchive.core.utils.PermissionState
+import com.devson.pixchive.feature.home.FolderImportProgress
 import com.devson.pixchive.feature.home.HomeViewModel
 import com.devson.pixchive.feature.reader.ui.components.FolderCard
 import com.devson.pixchive.feature.reader.ui.components.FolderGridItem
@@ -85,6 +87,7 @@ fun LibraryScreen(
     val folders by viewModel.folders.collectAsState()
     val recentHistory by viewModel.recentHistory.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val importProgress by viewModel.importProgress.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
@@ -306,7 +309,14 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .padding(top = paddingValues.calculateTopPadding())
         ) {
+            val activeImport = importProgress
             when {
+                activeImport != null && folders.isEmpty() -> {
+                    FolderImportProgressContent(
+                        progress = activeImport,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
                 isLoading && folders.isEmpty() -> {
                     SkeletonLoadingView(
                         layoutMode = layoutMode,
@@ -409,7 +419,18 @@ fun LibraryScreen(
                                         ContinueReadingSection(
                                             recentHistory = recentHistory.take(3),
                                             folders = folders,
-                                            onResumeChapter = onResumeChapter
+                                            onResumeChapter = onResumeChapter,
+                                            modifier = Modifier.layout { measurable, constraints ->
+                                                val sidePadPx = 8.dp.roundToPx()
+                                                val placeable = measurable.measure(
+                                                    constraints.copy(
+                                                        maxWidth = constraints.maxWidth + sidePadPx * 2
+                                                    )
+                                                )
+                                                layout(constraints.maxWidth, placeable.height) {
+                                                    placeable.placeRelative(-sidePadPx, 0)
+                                                }
+                                            }
                                         )
                                     }
                                 }
@@ -429,9 +450,7 @@ fun LibraryScreen(
                             LazyColumn(
                                 contentPadding = PaddingValues(
                                     top = 8.dp,
-                                    bottom = 100.dp,
-                                    start = 16.dp,
-                                    end = 16.dp
+                                    bottom = 100.dp
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxSize()
@@ -450,12 +469,14 @@ fun LibraryScreen(
                                 }
 
                                 items(folders, key = { it.id }, contentType = { "folder_list" }) { folderItem ->
-                                    FolderCard(
-                                        folderWithCover = folderItem,
-                                        showProgressBar = showProgressBars,
-                                        onDelete = { viewModel.removeFolder(folderItem.id) },
-                                        onClick = { onFolderClick(folderItem.id) }
-                                    )
+                                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                        FolderCard(
+                                            folderWithCover = folderItem,
+                                            showProgressBar = showProgressBars,
+                                            onDelete = { viewModel.removeFolder(folderItem.id) },
+                                            onClick = { onFolderClick(folderItem.id) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -498,6 +519,21 @@ fun LibraryScreen(
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.inverseOnSurface
                         )
+                    }
+                }
+            }
+
+            // Live Folder Import Progress Overlay (visible even when library already has folders)
+            importProgress?.let { progress ->
+                if (folders.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                            .pointerInput(Unit) {},
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FolderImportProgressContent(progress = progress)
                     }
                 }
             }
@@ -559,6 +595,125 @@ fun LibraryScreen(
 }
 
 @Composable
+private fun FolderImportProgressContent(
+    progress: FolderImportProgress,
+    modifier: Modifier = Modifier
+) {
+    ElevatedCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 28.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 8.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FolderOpen,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+
+            Text(
+                text = if (progress.statusText != null) {
+                    "Updating \"${progress.folderName}\""
+                } else {
+                    "Importing \"${progress.folderName}\""
+                },
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = String.format(java.util.Locale.getDefault(), "%,d", progress.scannedImages),
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Images Found",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = String.format(java.util.Locale.getDefault(), "%,d", progress.scannedFolders),
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = "Folders Scanned",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = when {
+                    progress.isFinalizing -> "Saving folder to library..."
+                    progress.statusText != null -> progress.statusText
+                    progress.isPreparing -> "Preparing MediaStore index..."
+                    else -> "Scanning subfolders and images..."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
 private fun ContinueReadingSection(
     recentHistory: List<HistoryEntity>,
     folders: List<FolderWithCover>,
@@ -572,7 +727,7 @@ private fun ContinueReadingSection(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.History,
@@ -590,7 +745,7 @@ private fun ContinueReadingSection(
 
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             items(recentHistory, key = { it.chapterPath }) { entry ->

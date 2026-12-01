@@ -48,6 +48,8 @@ fun AppearanceSettingsScreen(
     val dynamicColor  by settingsViewModel.dynamicColor.collectAsState()
     val selectedPalette by settingsViewModel.selectedPalette.collectAsState()
     val navBarTransparent by settingsViewModel.isNavBarTransparent.collectAsState()
+    val isLiquidGlassEnabled by settingsViewModel.isLiquidGlassEnabled.collectAsState()
+    val liveTabSwitchOnScrub by settingsViewModel.liveTabSwitchOnScrub.collectAsState()
 
     var showThemeDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -243,6 +245,24 @@ fun AppearanceSettingsScreen(
                     subtitle  = "Content scrolls behind the system nav bar",
                     checked   = navBarTransparent,
                     onCheckedChange = { settingsViewModel.setNavBarTransparent(it) }
+                )
+
+                AppearanceDivider()
+                AppearanceToggleRow(
+                    icon      = Icons.Default.BlurOn,
+                    title     = "Liquid Glass Effect",
+                    subtitle  = "Blur backdrop and glass pill for the bottom navigation bar (disable for solid color)",
+                    checked   = isLiquidGlassEnabled,
+                    onCheckedChange = { settingsViewModel.setLiquidGlassEnabled(it) }
+                )
+
+                AppearanceDivider()
+                AppearanceToggleRow(
+                    icon      = Icons.Default.Gesture,
+                    title     = "Live Tab Switch on Gesture",
+                    subtitle  = "Switch pages while sliding the capsule (off switches only on release)",
+                    checked   = liveTabSwitchOnScrub,
+                    onCheckedChange = { settingsViewModel.setLiveTabSwitchOnScrub(it) }
                 )
             }
 

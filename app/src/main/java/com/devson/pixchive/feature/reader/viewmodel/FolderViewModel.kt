@@ -16,6 +16,7 @@ import com.devson.pixchive.feature.reader.utils.urisMatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import androidx.work.OneTimeWorkRequestBuilder
@@ -175,10 +176,24 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
         if (folder == null) {
             flowOf(emptyList())
         } else {
-            imageDao.getImagesFlow(folder.id)
+            imageDao.getImageCountFlow(folder.id)
                 .debounce(250)
-                .map { entities ->
-                    val grouped = entities.groupBy { it.parentFolderPath }
+                .mapLatest {
+                    // Load in 500-row chunks on IO to avoid SQLiteBlobTooBigException (2MB CursorWindow limit)
+                    val allEntities = withContext(Dispatchers.IO) {
+                        val result = mutableListOf<ImageEntity>()
+                        var offset = 0
+                        val chunkSize = 500
+                        while (true) {
+                            val chunk = imageDao.getImagesChunked(folder.id, chunkSize, offset)
+                            if (chunk.isEmpty()) break
+                            result.addAll(chunk)
+                            if (chunk.size < chunkSize) break
+                            offset += chunkSize
+                        }
+                        result
+                    }
+                    val grouped = allEntities.groupBy { it.parentFolderPath }
                         .filter { (path, _) -> !ignoredPaths.contains(path) }
                     val chapterList = grouped.map { (path, images) ->
                         Chapter(

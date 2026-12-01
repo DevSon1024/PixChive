@@ -197,9 +197,9 @@ fun ImageFolderScreen(
                         SkeletonLoadingView(
                             layoutMode = layoutMode,
                             columns = baseColumns,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .statusBarsPadding()
+                            includeHeroHeader = true,
+                            aspectRatio = galleryCoverAspectRatio,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                     isEmpty -> {

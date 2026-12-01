@@ -123,9 +123,9 @@ fun ChapterViewScreen(
                 SkeletonLoadingView(
                     layoutMode = layoutMode,
                     columns = gridColumns,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
+                    includeHeroHeader = true,
+                    aspectRatio = 0.7f,
+                    modifier = Modifier.fillMaxSize()
                 )
             } else if (chapterImages.isEmpty()) {
                 EmptyChapterImagesView(chapterName, chapters.size)
@@ -149,8 +149,8 @@ fun ChapterViewScreen(
                             state = gridState,
                             columns = GridCells.Fixed(animatedColumns.coerceIn(1, 4)),
                             contentPadding = PaddingValues(bottom = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .pointerInput(Unit) {
@@ -217,21 +217,19 @@ fun ChapterViewScreen(
                                 key = { _, img -> img.path.ifEmpty { img.uri } },
                                 contentType = { _, _ -> "chapter_image_grid" }
                             ) { index, image ->
-                                Box(modifier = Modifier.padding(horizontal = 4.dp)) {
-                                    ImageGridItem(
-                                        image = image,
-                                        columns = animatedColumns.coerceIn(1, 4),
-                                        onClick = { onImageClick(index) },
-                                        onShareClick = {
-                                            fileOpsViewModel.sharePhysicalFile(context, image.path)
-                                        },
-                                        onDeleteClick = {
-                                            fileOpsViewModel.deletePhysicalFile(context, image.path) {
-                                                onRefresh()
-                                            }
+                                ImageGridItem(
+                                    image = image,
+                                    columns = animatedColumns.coerceIn(1, 4),
+                                    onClick = { onImageClick(index) },
+                                    onShareClick = {
+                                        fileOpsViewModel.sharePhysicalFile(context, image.path)
+                                    },
+                                    onDeleteClick = {
+                                        fileOpsViewModel.deletePhysicalFile(context, image.path) {
+                                            onRefresh()
                                         }
-                                    )
-                                }
+                                    }
+                                )
                             }
 
                             item(key = "grid_bottom_spacer", span = { GridItemSpan(maxLineSpan) }, contentType = "spacer") {

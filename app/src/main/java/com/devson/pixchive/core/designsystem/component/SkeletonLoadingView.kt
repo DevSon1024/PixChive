@@ -179,17 +179,111 @@ fun SkeletonHistoryCard(modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun SkeletonHeroHeader(modifier: Modifier = Modifier) {
+    val backgroundColor = MaterialTheme.colorScheme.background
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(300.dp)
+            .background(backgroundColor)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(shimmerBrush())
+        )
+        // Bottom gradient melt into background
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.45f to Color.Transparent,
+                        0.75f to backgroundColor.copy(alpha = 0.65f),
+                        1.0f to backgroundColor
+                    )
+                )
+        )
+        // Top circular nav button placeholders
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .shimmerEffect(RoundedCornerShape(20.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .shimmerEffect(RoundedCornerShape(20.dp))
+            )
+        }
+        // Bottom title + metadata chips placeholder
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(14.dp)
+                    .shimmerEffect(RoundedCornerShape(6.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.55f)
+                    .height(28.dp)
+                    .shimmerEffect(RoundedCornerShape(8.dp))
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .width(84.dp)
+                        .height(22.dp)
+                        .shimmerEffect(RoundedCornerShape(11.dp))
+                )
+                Box(
+                    modifier = Modifier
+                        .width(72.dp)
+                        .height(22.dp)
+                        .shimmerEffect(RoundedCornerShape(11.dp))
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun SkeletonList(
     count: Int = 10,
+    includeHeroHeader: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (includeHeroHeader) {
+            item {
+                SkeletonHeroHeader()
+            }
+        } else {
+            item { Spacer(modifier = Modifier.height(6.dp)) }
+        }
         items(count) {
-            SkeletonListItem()
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                SkeletonListItem()
+            }
         }
     }
 }
@@ -199,12 +293,24 @@ fun SkeletonLoadingView(
     layoutMode: String = "grid",
     columns: Int = 3,
     count: Int = 15,
+    includeHeroHeader: Boolean = false,
+    aspectRatio: Float = 1f,
     modifier: Modifier = Modifier
 ) {
     if (layoutMode == "list") {
-        SkeletonList(count = count, modifier = modifier)
+        SkeletonList(
+            count = count,
+            includeHeroHeader = includeHeroHeader,
+            modifier = modifier
+        )
     } else {
-        SkeletonGrid(columns = columns.coerceIn(1, 6), count = count, modifier = modifier)
+        SkeletonGrid(
+            columns = columns.coerceIn(1, 6),
+            count = count,
+            includeHeroHeader = includeHeroHeader,
+            aspectRatio = aspectRatio,
+            modifier = modifier
+        )
     }
 }
 
@@ -212,17 +318,29 @@ fun SkeletonLoadingView(
 fun SkeletonGrid(
     columns: Int = 3,
     count: Int = 15,
+    includeHeroHeader: Boolean = false,
+    aspectRatio: Float = 1f,
     modifier: Modifier = Modifier
 ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
-        contentPadding = PaddingValues(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(
+            top = if (includeHeroHeader) 0.dp else 12.dp,
+            bottom = 24.dp
+        ),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier.fillMaxSize()
     ) {
+        if (includeHeroHeader) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SkeletonHeroHeader()
+            }
+        }
         items(count) {
-            SkeletonGridItem()
+            Box(modifier = Modifier.padding(horizontal = 2.dp)) {
+                SkeletonGridItem(aspectRatio = aspectRatio)
+            }
         }
     }
 }
@@ -268,34 +386,22 @@ fun SkeletonListItem(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SkeletonGridItem(modifier: Modifier = Modifier) {
+fun SkeletonGridItem(
+    aspectRatio: Float = 1f,
+    modifier: Modifier = Modifier
+) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(1f),
-        shape = RoundedCornerShape(16.dp),
+            .aspectRatio(aspectRatio),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .shimmerEffect(RoundedCornerShape(12.dp))
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.7f)
-                    .height(14.dp)
-                    .shimmerEffect(RoundedCornerShape(4.dp))
-            )
-        }
+                .background(shimmerBrush())
+        )
     }
 }
 

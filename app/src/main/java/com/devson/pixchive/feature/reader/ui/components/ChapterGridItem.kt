@@ -16,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -80,7 +82,7 @@ fun ChapterGridItem(
                 .fillMaxWidth()
                 .aspectRatio(0.7f)
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .combinedClickable(
@@ -91,12 +93,10 @@ fun ChapterGridItem(
                         }
                     )
             ) {
-                // Top section: Comic / Manga cover art
+                // Full-bleed Comic / Manga cover art
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                        .fillMaxSize()
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center
                 ) {
@@ -115,123 +115,109 @@ fun ChapterGridItem(
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
                         )
                     }
+                }
 
-                    // Top-right status badge
-                    if (isCompleted) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp),
-                            shadowElevation = 2.dp
+                // Top-right status badge (Read or Progress %; page-count chip removed)
+                if (isCompleted) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp),
+                        shadowElevation = 2.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = "Read",
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = "Read",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
-                        }
-                    } else if (progressFraction > 0f) {
-                        val progressPercent = (progressFraction * 100).toInt()
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp),
-                            shadowElevation = 2.dp
-                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Read",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(11.dp)
+                            )
                             Text(
-                                text = "$progressPercent%",
+                                text = "Read",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                color = MaterialTheme.colorScheme.onPrimary
                             )
                         }
-                    } else if (chapter.imageCount > 0) {
-                        Badge(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                        ) {
-                            Text(
-                                text = "${chapter.imageCount}p",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                        }
+                    }
+                } else if (progressFraction > 0f) {
+                    val progressPercent = (progressFraction * 100).toInt()
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp),
+                        shadowElevation = 2.dp
+                    ) {
+                        Text(
+                            text = "$progressPercent%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
                     }
                 }
 
-                // Bottom section: Title, progress bar, and page count
-                Column(
+                // Bottom gradient scrim with title, progress bar, and page count
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = chapter.displayName,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isCompleted) FontWeight.Normal else FontWeight.SemiBold
-                        ),
-                        color = if (isCompleted) {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    if (progressFraction > 0f) {
-                        LinearProgressIndicator(
-                            progress = { progressFraction },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        .align(Alignment.BottomStart)
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.35f to Color.Black.copy(alpha = 0.48f),
+                                1.0f to Color.Black.copy(alpha = 0.84f)
+                            )
                         )
-                    } else {
-                        Spacer(modifier = Modifier.height(3.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = chapter.displayName,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isCompleted) FontWeight.Normal else FontWeight.SemiBold
+                            ),
+                            color = if (isCompleted) Color.White.copy(alpha = 0.7f) else Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        if (progressFraction > 0f) {
+                            LinearProgressIndicator(
+                                progress = { progressFraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color.White.copy(alpha = 0.25f)
+                            )
+                        }
+
+                        Text(
+                            text = if (isCompleted) {
+                                "${chapter.imageCount} pages"
+                            } else if (savedPage > 0) {
+                                "Page ${savedPage + 1}/${chapter.imageCount}"
+                            } else {
+                                "${chapter.imageCount} pages"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    Text(
-                        text = if (isCompleted) {
-                            "${chapter.imageCount} pages"
-                        } else if (savedPage > 0) {
-                            "Page ${savedPage + 1}/${chapter.imageCount}"
-                        } else {
-                            "${chapter.imageCount} pages"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isCompleted) {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }

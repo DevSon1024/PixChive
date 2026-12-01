@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -121,10 +122,19 @@ val folderName: StateFlow<String> = _folderName.asStateFlow()
         viewModelScope.launch {
             _isLoading.value = true
             try {
+                val currentSort = preferencesManager.gallerySortOptionFlow.first()
                 val imgs = when {
-                    bucketId == "all_images" -> repository.getAllImages()
+                    bucketId == "all_images" -> {
+                        val isAsc = (currentSort == "date_oldest" || currentSort == "date_asc")
+                        val allOrder = if (isAsc) {
+                            "${MediaStore.Images.Media.DATE_ADDED} ASC, ${MediaStore.Images.Media._ID} ASC"
+                        } else {
+                            "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
+                        }
+                        repository.getAllImages(allOrder)
+                    }
                     bucketId.startsWith("search:") -> repository.searchImages(bucketId.removePrefix("search:"))
-                    else -> repository.getImagesForFolder(bucketId)
+                    else -> repository.getImagesForFolder(bucketId, sortOptionToMediaStoreOrder(currentSort))
                 }
                 _viewerImages.value = imgs
             } catch (_: Exception) {

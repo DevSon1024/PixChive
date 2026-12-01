@@ -207,7 +207,10 @@ class MediaStoreRepository(private val context: Context) {
         return@withContext null
     }
 
-    suspend fun getImagesForFolder(bucketId: String): List<GalleryImage> = withContext(Dispatchers.IO) {
+    suspend fun getImagesForFolder(
+        bucketId: String,
+        sortOrder: String = "${MediaStore.Images.Media.DATE_MODIFIED} DESC, ${MediaStore.Images.Media._ID} DESC"
+    ): List<GalleryImage> = withContext(Dispatchers.IO) {
         val imageList = mutableListOf<GalleryImage>()
         val uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
 
@@ -225,7 +228,6 @@ class MediaStoreRepository(private val context: Context) {
 
         val selection = "${MediaStore.Images.Media.BUCKET_ID} = ?"
         val selectionArgs = arrayOf(bucketId)
-        val sortOrder = "${MediaStore.Images.Media.DATE_MODIFIED} DESC, ${MediaStore.Images.Media._ID} DESC"
 
         context.contentResolver.query(uri, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
@@ -274,7 +276,9 @@ class MediaStoreRepository(private val context: Context) {
         return@withContext imageList
     }
 
-    suspend fun getAllImages(): List<GalleryImage> = withContext(Dispatchers.IO) {
+    suspend fun getAllImages(
+        sortOrder: String = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
+    ): List<GalleryImage> = withContext(Dispatchers.IO) {
         val imageList = mutableListOf<GalleryImage>()
         val uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
 
@@ -290,8 +294,6 @@ class MediaStoreRepository(private val context: Context) {
             MediaStore.Images.Media.DISPLAY_NAME,
             MediaStore.Images.Media.MIME_TYPE
         )
-
-        val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
 
         context.contentResolver.query(uri, projection, null, null, sortOrder)?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)

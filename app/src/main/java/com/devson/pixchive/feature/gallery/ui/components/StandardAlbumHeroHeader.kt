@@ -3,7 +3,9 @@ package com.devson.pixchive.feature.gallery.ui.components
 import android.graphics.Bitmap
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +53,7 @@ fun StandardAlbumHeroHeader(
     selectedCount: Int = 0,
     onClearSelection: () -> Unit = {},
     onSelectAll: () -> Unit = {},
+    showTopControls: Boolean = true,
     overlineText: String = "PHOTO ALBUM",
     onOptionsClick: (() -> Unit)? = null,
     onActionClick: (() -> Unit)? = null
@@ -148,12 +152,18 @@ fun StandardAlbumHeroHeader(
         )
 
         // 4. Top Navigation Bar with Glassmorphic Floating Pills (Morphs smoothly during selection mode)
+        val topControlsAlpha by animateFloatAsState(
+            targetValue = if (showTopControls) 1f else 0f,
+            animationSpec = tween(150),
+            label = "hero_top_controls_alpha"
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .graphicsLayer { alpha = topControlsAlpha },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

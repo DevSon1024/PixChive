@@ -2,14 +2,14 @@ package com.devson.pixchive.feature.gallery.ui.components
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,7 +27,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Share
@@ -36,7 +36,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -44,7 +43,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -97,38 +95,29 @@ fun GallerySelectionBottomBar(
 
     Box(
         modifier = modifier
-            .padding(horizontal = 16.dp)
-            .wrapContentWidth(),
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(top = 12.dp, bottom = 16.dp, start = 16.dp, end = 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             shape = CircleShape,
-            color = Color.Transparent,
+            color = if (liquidGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, barBorderBrush),
             tonalElevation = if (liquidGlassEnabled) 0.dp else 6.dp,
-            shadowElevation = if (liquidGlassEnabled) 0.dp else 4.dp,
+            shadowElevation = if (liquidGlassEnabled) 12.dp else 10.dp,
             modifier = Modifier
-                .height(60.dp)
                 .wrapContentWidth()
-                .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                )
+                .onGloballyPositioned { coords ->
+                    pillOffsetInRoot = coords.positionInRoot()
+                    pillSizePx = coords.size
+                }
         ) {
             Box(
                 modifier = Modifier
                     .wrapContentWidth()
-                    .fillMaxHeight()
                     .clip(CircleShape)
-                    .onGloballyPositioned { coords ->
-                        pillOffsetInRoot = coords.positionInRoot()
-                    }
-                    .onSizeChanged { size ->
-                        pillSizePx = size
-                    }
             ) {
                 LiquidGlassBarBackground(
                     liquidGlassEnabled = liquidGlassEnabled,
@@ -141,16 +130,20 @@ fun GallerySelectionBottomBar(
 
                 Row(
                     modifier = Modifier
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                        .fillMaxHeight()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = 0.55f,
+                                stiffness = Spring.StiffnessLow
+                            )
+                        )
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CapsuleActionButton(
                         icon = Icons.AutoMirrored.Filled.DriveFileMove,
                         label = "Move",
-                        liquidGlassEnabled = liquidGlassEnabled,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onMove()
@@ -159,7 +152,6 @@ fun GallerySelectionBottomBar(
                     CapsuleActionButton(
                         icon = Icons.Filled.ContentCopy,
                         label = "Copy",
-                        liquidGlassEnabled = liquidGlassEnabled,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onCopy()
@@ -167,15 +159,24 @@ fun GallerySelectionBottomBar(
                     )
                     AnimatedVisibility(
                         visible = selectedCount == 1,
-                        enter = fadeIn(spring(stiffness = Spring.StiffnessMedium)) +
-                            expandHorizontally(spring(stiffness = Spring.StiffnessMedium)),
-                        exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
-                            shrinkHorizontally(spring(stiffness = Spring.StiffnessMedium))
+                        enter = expandHorizontally(
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
+                            expandFrom = Alignment.CenterHorizontally
+                        ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessLow)) + scaleIn(
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
+                            initialScale = 0.7f
+                        ),
+                        exit = shrinkHorizontally(
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
+                            shrinkTowards = Alignment.CenterHorizontally
+                        ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessLow)) + scaleOut(
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
+                            targetScale = 0.7f
+                        )
                     ) {
                         CapsuleActionButton(
-                            icon = Icons.Filled.Edit,
+                            icon = Icons.Filled.DriveFileRenameOutline,
                             label = "Rename",
-                            liquidGlassEnabled = liquidGlassEnabled,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onRename()
@@ -184,15 +185,24 @@ fun GallerySelectionBottomBar(
                     }
                     AnimatedVisibility(
                         visible = selectedImages.isNotEmpty(),
-                        enter = fadeIn(spring(stiffness = Spring.StiffnessMedium)) +
-                            expandHorizontally(spring(stiffness = Spring.StiffnessMedium)),
-                        exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
-                            shrinkHorizontally(spring(stiffness = Spring.StiffnessMedium))
+                        enter = expandHorizontally(
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
+                            expandFrom = Alignment.CenterHorizontally
+                        ) + fadeIn(animationSpec = spring(stiffness = Spring.StiffnessLow)) + scaleIn(
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
+                            initialScale = 0.7f
+                        ),
+                        exit = shrinkHorizontally(
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
+                            shrinkTowards = Alignment.CenterHorizontally
+                        ) + fadeOut(animationSpec = spring(stiffness = Spring.StiffnessLow)) + scaleOut(
+                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
+                            targetScale = 0.7f
+                        )
                     ) {
                         CapsuleActionButton(
                             icon = Icons.Filled.Share,
                             label = "Share",
-                            liquidGlassEnabled = liquidGlassEnabled,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 shareMedia(context, selectedImages)
@@ -202,7 +212,6 @@ fun GallerySelectionBottomBar(
                     CapsuleActionButton(
                         icon = Icons.Filled.Info,
                         label = "Info",
-                        liquidGlassEnabled = liquidGlassEnabled,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onInfo()
@@ -211,7 +220,6 @@ fun GallerySelectionBottomBar(
                     CapsuleActionButton(
                         icon = Icons.Filled.Delete,
                         label = "Delete",
-                        liquidGlassEnabled = liquidGlassEnabled,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (fileOpsViewModel != null) {
@@ -428,52 +436,31 @@ private fun ModernDeleteDialog(
 private fun CapsuleActionButton(
     icon: ImageVector,
     label: String,
-    liquidGlassEnabled: Boolean,
     onClick: () -> Unit,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 1200f),
-        label = "capsule_action_scale"
-    )
-    val activeBg by animateColorAsState(
-        targetValue = if (isPressed) {
-            if (liquidGlassEnabled) {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-            } else {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-            }
-        } else {
-            Color.Transparent
-        },
-        animationSpec = spring(stiffness = 1400f),
-        label = "capsule_action_bg"
-    )
-
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
         modifier = Modifier
-            .fillMaxHeight()
-            .scale(pressScale)
             .clip(CircleShape)
-            .background(activeBg)
             .clickable(
-                interactionSource = interactionSource,
-                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = true),
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
             color = tint,
             maxLines = 1
         )

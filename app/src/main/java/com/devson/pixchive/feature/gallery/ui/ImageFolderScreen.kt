@@ -39,6 +39,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -117,13 +118,19 @@ fun ImageFolderScreen(
 
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val topBarHeightPx = WindowInsets.statusBars.getTop(density) + with(density) { 56.dp.roundToPx() }
 
-    val isScrolledPastHeader by remember(layoutMode) {
+    val isScrolledPastHeader by remember(layoutMode, topBarHeightPx) {
         derivedStateOf {
             if (layoutMode == "list") {
-                listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 480
+                val firstItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
+                listState.firstVisibleItemIndex > 0 ||
+                    (firstItem != null && (firstItem.offset + firstItem.size) <= topBarHeightPx)
             } else {
-                gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 480
+                val firstItem = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
+                gridState.firstVisibleItemIndex > 0 ||
+                    (firstItem != null && (firstItem.offset.y + firstItem.size.height) <= topBarHeightPx)
             }
         }
     }
@@ -222,7 +229,10 @@ fun ImageFolderScreen(
                         if (layoutMode == "list") {
                             LazyColumn(
                                 state = listState,
-                                contentPadding = PaddingValues(bottom = if (selectedImageIds.isNotEmpty()) 84.dp else 16.dp),
+                                contentPadding = PaddingValues(
+                                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                                        if (selectedImageIds.isNotEmpty()) 76.dp else 16.dp
+                                ),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
@@ -238,6 +248,7 @@ fun ImageFolderScreen(
                                         selectedCount = selectedImageIds.size,
                                         onClearSelection = { viewModel.clearSelection() },
                                         onSelectAll = { viewModel.selectAll(snapshotImages) },
+                                        showTopControls = !isScrolledPastHeader,
                                         onOptionsClick = { showSettingsSheet = true },
                                         overlineText = "PHOTO ALBUM"
                                     )
@@ -289,7 +300,10 @@ fun ImageFolderScreen(
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(animatedColumns.coerceIn(2, 4)),
                                 state = gridState,
-                                contentPadding = PaddingValues(bottom = if (selectedImageIds.isNotEmpty()) 84.dp else 16.dp),
+                                contentPadding = PaddingValues(
+                                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                                        if (selectedImageIds.isNotEmpty()) 76.dp else 16.dp
+                                ),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier
@@ -341,6 +355,7 @@ fun ImageFolderScreen(
                                         selectedCount = selectedImageIds.size,
                                         onClearSelection = { viewModel.clearSelection() },
                                         onSelectAll = { viewModel.selectAll(snapshotImages) },
+                                        showTopControls = !isScrolledPastHeader,
                                         onOptionsClick = { showSettingsSheet = true },
                                         overlineText = "PHOTO ALBUM"
                                     )
@@ -398,7 +413,7 @@ fun ImageFolderScreen(
                     modifier = Modifier.align(Alignment.TopCenter)
                 ) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                        color = MaterialTheme.colorScheme.surface,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         tonalElevation = 3.dp,
                         shadowElevation = 4.dp,
@@ -458,38 +473,68 @@ fun ImageFolderScreen(
                         }
                     }
                 }
-
-                // Floating Selection Bottom Bar
-                AnimatedVisibility(
-                    visible = selectedImageIds.isNotEmpty(),
-                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                ) {
-                    GallerySelectionBottomBar(
-                        selectedImages = selectedImages,
-                        selectedCount = selectedImageIds.size,
-                        fileOpsViewModel = fileOpsViewModel,
-                        backdropLayer = localBackdropLayer,
-                        containerOffsetInRoot = containerOffsetInRoot,
-                        onMove = {
-                            explorerOperationType = "MOVE"
-                            showStorageExplorer = true
-                        },
-                        onCopy = {
-                            explorerOperationType = "COPY"
-                            showStorageExplorer = true
-                        },
-                        onDelete = {
-                            fileOpsViewModel.deleteImages(context, selectedImages.map { it.uri }, trash = true)
-                        },
-                        onRename = { showRenameDialog = true },
-                        onInfo = { showDetailsDialog = true }
-                    )
-                }
             }
+        }
+
+        // Floating Selection Bottom Bar (overlay on root Box, outside Scaffold)
+        AnimatedVisibility(
+            visible = selectedImageIds.isNotEmpty(),
+            enter = slideInVertically(
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = 0.72f,
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                ),
+                initialOffsetY = { it }
+            ) + fadeIn(
+                animationSpec = androidx.compose.animation.core.spring(
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                )
+            ) + androidx.compose.animation.scaleIn(
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = 0.75f,
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                ),
+                initialScale = 0.90f
+            ),
+            exit = slideOutVertically(
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = 0.80f,
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                ),
+                targetOffsetY = { it }
+            ) + fadeOut(
+                animationSpec = androidx.compose.animation.core.spring(
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                )
+            ) + androidx.compose.animation.scaleOut(
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = 0.80f,
+                    stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                ),
+                targetScale = 0.90f
+            ),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            GallerySelectionBottomBar(
+                selectedImages = selectedImages,
+                selectedCount = selectedImageIds.size,
+                fileOpsViewModel = fileOpsViewModel,
+                backdropLayer = localBackdropLayer,
+                containerOffsetInRoot = containerOffsetInRoot,
+                onMove = {
+                    explorerOperationType = "MOVE"
+                    showStorageExplorer = true
+                },
+                onCopy = {
+                    explorerOperationType = "COPY"
+                    showStorageExplorer = true
+                },
+                onDelete = {
+                    fileOpsViewModel.deleteImages(context, selectedImages.map { it.uri }, trash = true)
+                },
+                onRename = { showRenameDialog = true },
+                onInfo = { showDetailsDialog = true }
+            )
         }
 
         if (showSettingsSheet) {

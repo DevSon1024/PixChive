@@ -114,7 +114,7 @@ fun FolderViewScreen(
                 SkeletonLoadingView(
                     layoutMode = layoutMode,
                     columns = gridColumns,
-                    includeHeroHeader = true,
+                    includeHeroHeader = false,
                     aspectRatio = 0.7f,
                     modifier = Modifier
                         .fillMaxSize()

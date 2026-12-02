@@ -31,7 +31,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +49,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import com.devson.pixchive.core.data.FileOperationsViewModel
 import com.devson.pixchive.core.data.models.GalleryImage
+import com.devson.pixchive.core.designsystem.component.LocalLiquidGlassEnabled
 import com.devson.pixchive.core.designsystem.component.PixChiveEmptyState
 import com.devson.pixchive.core.designsystem.component.SkeletonLoadingView
 import com.devson.pixchive.core.utils.FormatUtils
@@ -114,9 +121,9 @@ fun ImageFolderScreen(
     val isScrolledPastHeader by remember(layoutMode) {
         derivedStateOf {
             if (layoutMode == "list") {
-                listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 240
+                listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 480
             } else {
-                gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 240
+                gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 480
             }
         }
     }
@@ -161,36 +168,38 @@ fun ImageFolderScreen(
     val isEmpty = pagedImages.loadState.refresh is LoadState.NotLoading &&
             pagedImages.itemCount == 0
 
+    val isLiquidGlassEnabled = LocalLiquidGlassEnabled.current
+    val shouldRecordBackdrop = isLiquidGlassEnabled && selectedImageIds.isNotEmpty()
+    val localBackdropLayer = rememberGraphicsLayer()
+    var containerOffsetInRoot by remember { mutableStateOf(Offset.Zero) }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            topBar = {
-                if (selectedImageIds.isNotEmpty()) {
-                    TopAppBar(
-                        title = { Text("${selectedImageIds.size} selected", fontWeight = FontWeight.Bold) },
-                        navigationIcon = {
-                            IconButton(onClick = { viewModel.clearSelection() }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear selection")
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = { viewModel.selectAll(snapshotImages) }) {
-                                Icon(Icons.Default.SelectAll, contentDescription = "Select All")
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background
-                        )
-                    )
-                }
-            },
             containerColor = MaterialTheme.colorScheme.background
-        ) { paddingValues ->
+        ) { _ ->
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = paddingValues.calculateTopPadding())
+                modifier = Modifier.fillMaxSize()
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { coords ->
+                            containerOffsetInRoot = coords.positionInRoot()
+                        }
+                        .then(
+                            if (shouldRecordBackdrop) {
+                                Modifier.drawWithContent {
+                                    localBackdropLayer.record {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                    drawLayer(localBackdropLayer)
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
                 when {
                     isInitialLoad && pagedImages.itemCount == 0 -> {
                         val baseColumns = if (layoutMode == "list") 1 else (4 - savedGridCellsIndex.coerceIn(0, 2))
@@ -213,7 +222,7 @@ fun ImageFolderScreen(
                         if (layoutMode == "list") {
                             LazyColumn(
                                 state = listState,
-                                contentPadding = PaddingValues(bottom = 100.dp),
+                                contentPadding = PaddingValues(bottom = if (selectedImageIds.isNotEmpty()) 84.dp else 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
@@ -226,6 +235,9 @@ fun ImageFolderScreen(
                                         albumSizeFormatted = displayedTotalSize,
                                         onNavigateBack = onNavigateBack,
                                         isSelectionModeActive = selectedImageIds.isNotEmpty(),
+                                        selectedCount = selectedImageIds.size,
+                                        onClearSelection = { viewModel.clearSelection() },
+                                        onSelectAll = { viewModel.selectAll(snapshotImages) },
                                         onOptionsClick = { showSettingsSheet = true },
                                         overlineText = "PHOTO ALBUM"
                                     )
@@ -261,10 +273,6 @@ fun ImageFolderScreen(
                                         )
                                     }
                                 }
-
-                                item(key = "list_bottom_spacer") {
-                                    Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))
-                                }
                             }
                         } else {
                             var currentColumns by remember(savedGridCellsIndex) {
@@ -281,7 +289,7 @@ fun ImageFolderScreen(
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(animatedColumns.coerceIn(2, 4)),
                                 state = gridState,
-                                contentPadding = PaddingValues(bottom = 100.dp),
+                                contentPadding = PaddingValues(bottom = if (selectedImageIds.isNotEmpty()) 84.dp else 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier
@@ -330,6 +338,9 @@ fun ImageFolderScreen(
                                         albumSizeFormatted = displayedTotalSize,
                                         onNavigateBack = onNavigateBack,
                                         isSelectionModeActive = selectedImageIds.isNotEmpty(),
+                                        selectedCount = selectedImageIds.size,
+                                        onClearSelection = { viewModel.clearSelection() },
+                                        onSelectAll = { viewModel.selectAll(snapshotImages) },
                                         onOptionsClick = { showSettingsSheet = true },
                                         overlineText = "PHOTO ALBUM"
                                     )
@@ -367,18 +378,15 @@ fun ImageFolderScreen(
                                         onLongClick = onToggle
                                     )
                                 }
-
-                                item(key = "grid_bottom_spacer", span = { GridItemSpan(maxLineSpan) }, contentType = "spacer") {
-                                    Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))
-                                }
                             }
                         }
                     }
                 }
+                }
 
-                // Smooth Glassmorphic Sticky Top Bar shown when user scrolls past the hero header
+                // Smooth Sticky Top Bar shown when user scrolls past the hero header
                 AnimatedVisibility(
-                    visible = isScrolledPastHeader && selectedImageIds.isEmpty(),
+                    visible = isScrolledPastHeader,
                     enter = fadeIn(tween(220)) + slideInVertically(
                         initialOffsetY = { -it },
                         animationSpec = tween(220)
@@ -390,7 +398,7 @@ fun ImageFolderScreen(
                     modifier = Modifier.align(Alignment.TopCenter)
                 ) {
                     Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         tonalElevation = 3.dp,
                         shadowElevation = 4.dp,
@@ -405,16 +413,21 @@ fun ImageFolderScreen(
                                     .padding(horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                IconButton(onClick = onNavigateBack) {
+                                val isSelectionActive = selectedImageIds.isNotEmpty()
+                                IconButton(
+                                    onClick = {
+                                        if (isSelectionActive) viewModel.clearSelection() else onNavigateBack()
+                                    }
+                                ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Back",
+                                        imageVector = if (isSelectionActive) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = if (isSelectionActive) "Clear selection" else "Back",
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = displayedAlbumName,
+                                    text = if (isSelectionActive) "${selectedImageIds.size} selected" else displayedAlbumName,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -422,10 +435,18 @@ fun ImageFolderScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                IconButton(onClick = { showSettingsSheet = true }) {
+                                IconButton(
+                                    onClick = {
+                                        if (isSelectionActive) {
+                                            viewModel.selectAll(snapshotImages)
+                                        } else {
+                                            showSettingsSheet = true
+                                        }
+                                    }
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Default.Tune,
-                                        contentDescription = "View Settings",
+                                        imageVector = if (isSelectionActive) Icons.Default.SelectAll else Icons.Default.Tune,
+                                        contentDescription = if (isSelectionActive) "Select All" else "View Settings",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -451,6 +472,8 @@ fun ImageFolderScreen(
                         selectedImages = selectedImages,
                         selectedCount = selectedImageIds.size,
                         fileOpsViewModel = fileOpsViewModel,
+                        backdropLayer = localBackdropLayer,
+                        containerOffsetInRoot = containerOffsetInRoot,
                         onMove = {
                             explorerOperationType = "MOVE"
                             showStorageExplorer = true

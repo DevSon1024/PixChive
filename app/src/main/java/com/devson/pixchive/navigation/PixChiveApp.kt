@@ -162,10 +162,10 @@ fun PixChiveApp(
                                     } else {
                                         navController.navigate(targetDestination) {
                                             popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
+                                                saveState = false
                                             }
                                             launchSingleTop = true
-                                            restoreState = true
+                                            restoreState = false
                                         }
                                     }
                                 }

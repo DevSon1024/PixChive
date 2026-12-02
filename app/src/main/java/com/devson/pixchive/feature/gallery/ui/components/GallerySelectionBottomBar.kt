@@ -58,6 +58,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.devson.pixchive.core.data.FileOperationsViewModel
 import com.devson.pixchive.core.data.models.GalleryImage
 import com.devson.pixchive.core.designsystem.component.LiquidGlassBarBackground
+import com.devson.pixchive.core.designsystem.component.LocalBackdropContainerOffset
+import com.devson.pixchive.core.designsystem.component.LocalBackdropGraphicsLayer
 import com.devson.pixchive.core.designsystem.component.LocalLiquidGlassEnabled
 import com.devson.pixchive.core.designsystem.component.rememberLiquidGlassBorderBrush
 import com.devson.pixchive.core.utils.shareMedia
@@ -77,8 +79,8 @@ fun GallerySelectionBottomBar(
     onInfo: () -> Unit,
     modifier: Modifier = Modifier,
     liquidGlassEnabled: Boolean = LocalLiquidGlassEnabled.current,
-    backdropLayer: GraphicsLayer? = null,
-    containerOffsetInRoot: Offset = Offset.Zero
+    backdropLayer: GraphicsLayer? = LocalBackdropGraphicsLayer.current,
+    containerOffsetInRoot: Offset = LocalBackdropContainerOffset.current
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -95,7 +97,7 @@ fun GallerySelectionBottomBar(
 
     Box(
         modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp)
             .wrapContentWidth(),
         contentAlignment = Alignment.Center
     ) {
@@ -105,7 +107,7 @@ fun GallerySelectionBottomBar(
             contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, barBorderBrush),
             tonalElevation = if (liquidGlassEnabled) 0.dp else 6.dp,
-            shadowElevation = if (liquidGlassEnabled) 10.dp else 4.dp,
+            shadowElevation = if (liquidGlassEnabled) 0.dp else 4.dp,
             modifier = Modifier
                 .height(60.dp)
                 .wrapContentWidth()

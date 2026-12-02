@@ -155,9 +155,6 @@ fun GalleryMainScreen(
                         }) {
                             Icon(Icons.Default.Tune, contentDescription = "View Settings")
                         }
-                        IconButton(onClick = onSettingsClick) {
-                            Icon(Icons.Default.Settings, contentDescription = "App Settings")
-                        }
                     }
                 )
             }

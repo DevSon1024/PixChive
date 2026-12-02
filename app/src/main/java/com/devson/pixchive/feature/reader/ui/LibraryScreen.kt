@@ -250,13 +250,6 @@ fun LibraryScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = { showDisplayOptions = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = "Display Options",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                     IconButton(onClick = onFavoritesClick) {
                         BadgedBox(
                             badge = {
@@ -277,10 +270,10 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    IconButton(onClick = onSettingsClick) {
+                    IconButton(onClick = { showDisplayOptions = true }) {
                         Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings",
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "Display Options",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

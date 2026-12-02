@@ -51,16 +51,17 @@ private const val SHARED_LIQUID_BAR_SHADER_SRC = """
         half4 base = content.eval(sampleCoord);
 
         float luma = dot(base.rgb, half3(0.299, 0.587, 0.114));
-        half3 saturated = mix(half3(luma), base.rgb, 1.25);
-        half3 glassTint = isDark > 0.5 ? half3(0.09, 0.10, 0.13) : half3(0.96, 0.97, 0.99);
-        float tintAlpha = isDark > 0.5 ? 0.44 : 0.54;
+        half3 saturated = mix(half3(luma), base.rgb, 1.35);
+        half3 glassTint = isDark > 0.5 ? half3(0.08, 0.09, 0.12) : half3(0.97, 0.98, 1.0);
+        float tintAlpha = isDark > 0.5 ? 0.38 : 0.48;
         half3 result = mix(saturated, glassTint, tintAlpha);
 
-        float rim = smoothstep(-2.2, -0.3, dist) * (1.0 - smoothstep(-0.3, 0.8, dist));
+        float rim = smoothstep(-2.4, -0.25, dist) * (1.0 - smoothstep(-0.25, 0.85, dist));
         float topLight = clamp(1.0 - uv.y * 1.15, 0.0, 1.0);
         float bottomLight = clamp((uv.y - 0.55) * 1.6, 0.0, 1.0);
-        float rimStrength = rim * (0.36 * topLight + 0.14 * bottomLight);
-        result += half3(rimStrength);
+        float innerSheen = smoothstep(0.45, 0.0, uv.y) * 0.06;
+        float rimStrength = rim * (0.44 * topLight + 0.18 * bottomLight);
+        result += half3(rimStrength + innerSheen);
 
         return half4(result, base.a);
     }
@@ -103,7 +104,7 @@ fun BoxScope.LiquidGlassBarBackground(
     pillSizePx: IntSize
 ) {
     val density = LocalDensity.current
-    val blurRadiusPx = with(density) { 24.dp.toPx() }
+    val blurRadiusPx = with(density) { 28.dp.toPx() }
 
     val barShader = remember(liquidGlassEnabled) {
         if (liquidGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

@@ -1,15 +1,16 @@
 package com.devson.pixchive.feature.gallery.ui.components
 
 import android.graphics.Bitmap
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,6 +47,9 @@ fun StandardAlbumHeroHeader(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     isSelectionModeActive: Boolean = false,
+    selectedCount: Int = 0,
+    onClearSelection: () -> Unit = {},
+    onSelectAll: () -> Unit = {},
     overlineText: String = "PHOTO ALBUM",
     onOptionsClick: (() -> Unit)? = null,
     onActionClick: (() -> Unit)? = null
@@ -143,34 +147,59 @@ fun StandardAlbumHeroHeader(
                 )
         )
 
-        // 4. Top Navigation Bar with Circular Glassmorphic Buttons (Animated out during selection mode)
-        AnimatedVisibility(
-            visible = !isSelectionModeActive,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(150)),
+        // 4. Top Navigation Bar with Glassmorphic Floating Pills (Morphs smoothly during selection mode)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
+            // Back Button <-> Expanded Selection Counter Pill ("X  N selected")
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shadowElevation = 3.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .height(44.dp)
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                    .bouncyClickable(
+                        onClick = if (isSelectionModeActive) onClearSelection else onNavigateBack
+                    )
             ) {
-                // Circular Back Button
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    shadowElevation = 3.dp,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .bouncyClickable(onClick = onNavigateBack)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
+                if (isSelectionModeActive) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(start = 12.dp, end = 16.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Clear selection",
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "$selectedCount selected",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier.size(44.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
@@ -178,25 +207,33 @@ fun StandardAlbumHeroHeader(
                         )
                     }
                 }
+            }
 
-                // Options / Settings Button
-                if (onOptionsClick != null) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        shadowElevation = 3.dp,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .bouncyClickable(onClick = onOptionsClick)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Tune,
-                                contentDescription = "Options",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+            // Options (Tune) <-> Select All Button
+            if (isSelectionModeActive || onOptionsClick != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .bouncyClickable(
+                            onClick = {
+                                if (isSelectionModeActive) {
+                                    onSelectAll()
+                                } else {
+                                    onOptionsClick?.invoke()
+                                }
+                            }
+                        )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isSelectionModeActive) Icons.Default.SelectAll else Icons.Default.Tune,
+                            contentDescription = if (isSelectionModeActive) "Select All" else "Options",
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
